@@ -286,3 +286,12 @@ v1.2.0 起配置按分组管理（WebUI 中按分组展示）。旧版平铺配�
 - ⚡ **即时事件**：接入 OneBot `request` 事件（补丁 → 未来原生），轮询降级为兜底。
 - 🐞 **ask_master/auto 不生效**：合成事件补 `event.trigger()`（默认 `discard` 会直接丢）。
 - 🛡 合成事件前检查群白名单，不在白名单的群不再被注入发言。
+
+
+### v1.2.9（2026-11-29）
+- 🐞 **原生 request 事件热重载回调重复**：上游 KiraAI dev 合并 `request_event()` 后，
+  插件走原生通道；旧 `uninstall()` 只清内部表，没从
+  `client.event_callbacks["request"]` 摘 callback，热重载后同一 client 会累积多个
+  callback、同一事件被分发多次。现在精确移除自己的 callback。
+- ✅ 上游 dev（`5763a8f`）原生路径实测：回调数 1 → 2 → 1 → 2 → 1；
+  `test_compat` 46 条全绿。

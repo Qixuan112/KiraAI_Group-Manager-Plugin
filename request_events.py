@@ -284,6 +284,21 @@ def uninstall() -> None:
         ):
             cls.handle_message = original  # type: ignore[method-assign]
     _PATCHED.clear()
+    # 原生路径：把我们的 callback 从客户端回调表里**精确摘掉**。
+    # 只 clear 注册表会让旧 callback 留在 event_callbacks 里，热重载后
+    # 越挂越多，同一个 request 会被分发多次（虽然 request_center 会去重，
+    # 但会浪费 IO 且日志噪音）。
+    try:
+        for client, callback in list(_NATIVE_CLIENTS.items()):
+            callbacks = getattr(client, "event_callbacks", None)
+            if not isinstance(callbacks, dict):
+                continue
+            try:
+                callbacks.get("request", []).remove(callback)
+            except (ValueError, AttributeError):
+                pass
+    except Exception:  # pragma: no cover
+        pass
     try:
         _NATIVE_CLIENTS.clear()  # type: ignore[union-attr]
     except Exception:  # pragma: no cover
