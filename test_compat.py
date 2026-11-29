@@ -77,6 +77,7 @@ class Dummy:
         r"unknown|不支持|not.?support|invalid action|未实现|不存在|no such", __import__("re").I)
     for fname in ("_fetch_pending_requests", "check_join_requests",
                   "list_essence", "_request_key", "_parse_essence_item",
+                  "_flag_sequence", "_snowluma_sub_type",
                   "_segments_to_text", "_web_msg_content_to_text",
                   "_fetch_msg_text", "delete_notice", "_load_seen_flags"):
         code = extract_func(fname)
@@ -87,6 +88,8 @@ class Dummy:
     check_join_requests = ns["check_join_requests"]
     list_essence = ns["list_essence"]
     _request_key = staticmethod(ns["_request_key"])
+    _flag_sequence = staticmethod(ns["_flag_sequence"])
+    _snowluma_sub_type = staticmethod(ns["_snowluma_sub_type"])
     _parse_essence_item = ns["_parse_essence_item"]
     _web_msg_content_to_text = staticmethod(ns["_web_msg_content_to_text"])
     _fetch_msg_text = staticmethod(ns["_fetch_msg_text"])
@@ -178,7 +181,8 @@ napcat = {"status": "ok", "retcode": 0, "data": {"invited_requests": [], "Invite
           ]}}
 pending, err = asyncio.run(d._fetch_pending_requests(FakeAdapter(napcat)))
 check("A1 NapCat dict 格式不报错", err is None and pending is not None)
-check("A1 actor=0 的申请保留", len(pending) == 1 and pending[0]["request_id"] == 1001)
+# actor 是邀请人/操作者，不是"已处理"标记 —— 两条都应保留
+check("A1 actor 不再误过滤", len(pending) == 2)
 
 # A2: SnowLuma list 格式（本次线上报错的场景）
 snow = {"status": "ok", "retcode": 0, "data": [
@@ -190,7 +194,8 @@ snow = {"status": "ok", "retcode": 0, "data": [
 pending, err = asyncio.run(d._fetch_pending_requests(FakeAdapter(snow)))
 check("A2 SnowLuma list 格式不报错（'list' object has no attribute get 已修）",
       err is None and pending is not None)
-check("A2 checked=True 的申请被过滤", len(pending) == 1 and pending[0]["request_id"] == 2001)
+check("A2 checked=True 的申请被过滤",
+      len(pending) == 1 and str(pending[0]["request_id"]) == "2001")
 
 # A3: SnowLuma 空数组
 pending, err = asyncio.run(d._fetch_pending_requests(FakeAdapter({"status": "ok", "retcode": 0, "data": []})))
@@ -203,6 +208,37 @@ check("A4 data=null → 0 条且不崩", err is None and pending == [])
 # A5: 失败响应
 pending, err = asyncio.run(d._fetch_pending_requests(FakeAdapter({"status": "failed", "message": "boom"})))
 check("A5 失败响应正常返回 err", err == "boom" and pending is None)
+
+# A6: NapCat join_requests 没有 requester_uin → 用 invitor_uin（= user1 = 申请人）
+napcat2 = {"status": "ok", "data": {"join_requests": [
+    {"request_id": 1101, "group_id": 123, "invitor_uin": 2386319623,
+     "requester_nick": "拾雨", "message": "hi", "checked": False, "actor": 0},
+], "invited_requests": [
+    {"request_id": 1102, "group_id": 456, "invitor_uin": 999,
+     "invitor_nick": "bot", "actor": 12345, "checked": False, "message": ""},
+]}}
+pending, err = asyncio.run(d._fetch_pending_requests(FakeAdapter(napcat2)))
+by_id = {str(p["request_id"]): p for p in (pending or [])}
+check("A6 NapCat 缺 requester_uin → 用 invitor_uin",
+      by_id.get("1101", {}).get("requester_uin") == "2386319623")
+check("A6 invite 的邀请人取 actor（不显示 bot 自己）",
+      by_id.get("1102", {}).get("requester_uin") == "12345")
+check("A6 invite 标记 sub_type=invite",
+      by_id.get("1102", {}).get("_sub_type") == "invite")
+
+# A7: SnowLuma 邀请（requester==invitor）→ invite
+snow2 = {"status": "ok", "data": [
+    {"request_id": 2101, "group_id": 456, "requester_uin": 12345,
+     "requester_nick": "邀请人", "invitor_uin": 12345, "invitor_nick": "邀请人",
+     "message": "", "checked": False, "flag": "slreq:1:2101:456:2:0"},
+    {"request_id": 2102, "group_id": 123, "requester_uin": 2386319623,
+     "requester_nick": "拾雨", "invitor_uin": 0, "invitor_nick": "",
+     "message": "hi", "checked": False, "flag": "slreq:1:2102:123:1:0"},
+]}
+pending, err = asyncio.run(d._fetch_pending_requests(FakeAdapter(snow2)))
+by_id = {str(p["request_id"]): p for p in (pending or [])}
+check("A7 SnowLuma invite 类型", by_id.get("2101", {}).get("_sub_type") == "invite")
+check("A7 SnowLuma add 类型", by_id.get("2102", {}).get("_sub_type") == "add")
 
 print("== B. check_join_requests 工具（flag 展示）==")
 ev = FakeEvent()

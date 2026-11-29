@@ -85,9 +85,19 @@ v1.2.0 起配置按分组管理（WebUI 中按分组展示）。旧版平铺配�
 | `join_request_mode` | 枚举 | ask_master | `ask_master`=有把握就批、拿不准私聊问主人；`auto`=Bot 全权审批；`notify_only`=只私聊通知主人 |
 | `master_qq` | 字符串 | "" | 主人 QQ 号（ask_master / notify_only 模式必填） |
 
-工作原理：插件按间隔调用 `get_group_system_msg` 查询待处理申请（含被腾讯风控过滤的申请），
-发现新申请后按模式分发——ask_master/auto 会触发 Bot 在群内决策（Bot 能看到申请人和验证消息），
-notify_only 直接私聊主人。用户也可以随时自然语言问 Bot"有没有人要加群"主动查询。
+工作原理：**即时事件优先，轮询兜底**。
+
+- 3.1.2–3.4.0 的 KiraAI 客户端原本丢弃 `post_type=request`；本插件在客户端补事件通道
+  （未来框架若原生支持 `request_event()` 会自动改用原生，不重复）；
+- 没有事件时（例如插件晚于事件加载、断线）按 `join_poll_interval` 调用
+  `get_group_system_msg` 补漏，含被腾讯风控过滤的申请；
+- **群邀请也算一条**：NapCat/LLOneBot 的 `invited_requests`、SnowLuma 数组里
+  `eventType=2/22` 的项都会显示，审批时带 `sub_type=invite`；
+- 发现新申请后按模式分发——ask_master/auto 会触发 Bot 在群内决策（Bot 能看到申请人和验证消息），
+  notify_only 直接私聊主人。用户也可以随时自然语言问 Bot"有没有人要加群"主动查询。
+
+> 已修复：旧版用 `actor` 判断"已处理"，而 `actor` 是邀请人/操作者 ——
+> 只要申请人是被群成员邀请来的就会被误跳过；现在只认 `checked`。
 
 ## 使用方法
 
@@ -263,3 +273,16 @@ notify_only 直接私聊主人。用户也可以随时自然语言问 Bot"有没
   - 完善的权限验证机制
 
 </details>
+
+
+## 更新日志
+
+### v1.2.8（2026-11-29）
+- 🐞 **加群申请漏报**：不再用 `actor` 判断"已处理"（那是邀请人/操作者），只认 `checked`。
+- 🐞 **NapCat 申请人 QQ 显示 `?`**：`join_requests` 没有 `requester_uin`，改读 `invitor_uin`（= 申请人）。
+- ✨ **群邀请支持**：NapCat/LLOneBot 的 `invited_requests`、SnowLuma 数组的 `eventType=2/22`；
+  修复邀请人显示成 bot 自己的问题（NapCat/LLOneBot 取 `actor`）。
+- ✨ **SnowLuma 数组分流**：add/invite 按 flag `eventType` 或 `requester==invitor` 判定。
+- ⚡ **即时事件**：接入 OneBot `request` 事件（补丁 → 未来原生），轮询降级为兜底。
+- 🐞 **ask_master/auto 不生效**：合成事件补 `event.trigger()`（默认 `discard` 会直接丢）。
+- 🛡 合成事件前检查群白名单，不在白名单的群不再被注入发言。
