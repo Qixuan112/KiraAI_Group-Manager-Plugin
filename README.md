@@ -24,7 +24,7 @@ v1.2.5：加群申请的事件构造改用 3.0 的 `supported_elements` 字段�
 - 📢 **群公告** - 发布/读取群公告（编辑公告=读旧公告后发布新版）
 - ⭐ **精华消息** - 设置/取消/查看群精华消息
 - 🏷️ **专属头衔** - 给群成员设置专属头衔（Bot 需为群主）
-- 📥 **加群申请处理** - 定时轮询 + 主动查询待处理申请，Bot 可审批或私聊请示主人
+- 📥 **加群申请处理** - 定时轮询 + 主动查询待处理申请（含群成员邀请他人入群），Bot 可审批或私聊请示主人；**不处理"邀请 bot 自己入群"**（交给 QQ增强2）
 - 👋 **成员变动感知** - 退群感知（注入对话环境）与新人入群欢迎（默认关闭）
 
 > 成员查询增强：推荐搭配独立插件 **group_member_viewer**（群概览/关键词查找/成员详情）。
@@ -80,7 +80,7 @@ v1.2.0 起配置按分组管理（WebUI 中按分组展示）。旧版平铺配�
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
-| `enable_join_request` | 布尔 | false | 启用加群申请处理（依赖 NapCat `get_group_system_msg`） |
+| `enable_join_request` | 布尔 | false | 启用加群申请处理（**只审批别人进群，含群成员邀请他人入群**；不处理邀请 bot 自己入群） |
 | `join_poll_interval` | 整数 | 10 | 轮询间隔（分钟）。纯 API 查询，不消耗 LLM 额度、不阻塞消息；0=关闭轮询 |
 | `join_request_mode` | 枚举 | ask_master | `ask_master`=有把握就批、拿不准私聊问主人；`auto`=Bot 全权审批；`notify_only`=只私聊通知主人 |
 | `master_qq` | 字符串 | "" | 主人 QQ 号（ask_master / notify_only 模式必填） |
@@ -91,8 +91,10 @@ v1.2.0 起配置按分组管理（WebUI 中按分组展示）。旧版平铺配�
   （未来框架若原生支持 `request_event()` 会自动改用原生，不重复）；
 - 没有事件时（例如插件晚于事件加载、断线）按 `join_poll_interval` 调用
   `get_group_system_msg` 补漏，含被腾讯风控过滤的申请；
-- **群邀请也算一条**：NapCat/LLOneBot 的 `invited_requests`、SnowLuma 数组里
-  `eventType=2/22` 的项都会显示，审批时带 `sub_type=invite`；
+- **只处理"别人进群"**：普通加群申请（`sub_type=add`）和群成员邀请他人入群
+  （SnowLuma `eventType=22`，按加群申请展示）都会处理；
+  **"邀请 bot 自己入群"（`eventType=2` / NapCat `invited_requests`）直接忽略**，
+  这部分由 QQ增强2 负责，群管不通知、不入待处理列表；
 - 发现新申请后按模式分发——ask_master/auto 会触发 Bot 在群内决策（Bot 能看到申请人和验证消息），
   notify_only 直接私聊主人。用户也可以随时自然语言问 Bot"有没有人要加群"主动查询。
 
@@ -181,8 +183,8 @@ v1.2.0 起配置按分组管理（WebUI 中按分组展示）。旧版平铺配�
 | `group_unset_essence` | 取消精华消息 | 见“管理员验证” + 配置开启 |
 | `group_list_essence` | 查看精华列表 | 见“管理员验证” + 配置开启 |
 | `group_set_special_title` | 设置专属头衔 | 见“管理员验证” + 配置开启 + Bot需为群主（仅管理员会失败） |
-| `group_check_join_requests` | 查看待处理加群申请 | 见“管理员验证” + 配置开启 |
-| `group_handle_join_request` | 审批加群申请 | 见“管理员验证” + 配置开启 |
+| `group_check_join_requests` | 查看待处理加群申请（申请人/邀请人） | 见“管理员验证” + 配置开启 |
+| `group_handle_join_request` | 审批加群申请（含群成员邀请他人入群） | 见“管理员验证” + 配置开启 |
 | `group_ask_master` | 私聊请示主人 | 见“管理员验证” + 配置 master_qq |
 
 ## 安全设计
@@ -214,6 +216,16 @@ v1.2.0 起配置按分组管理（WebUI 中按分组展示）。旧版平铺配�
 
 <details>
 <summary>点击展开</summary>
+
+### v1.3.0（2026-12-02）
+- 修复：SnowLuma `eventType=22`（群成员邀请他人入群、待管理员审批）此前被当成"邀请 bot 入群"，
+  通知写成「用户 X 邀请你加入群」，实际 `user_id` 是邀请人、`invited_id` 才是申请人。
+  现在按加群申请处理：申请人和邀请人分开显示（都带 QQ + 昵称），审批仍用同一个 flag。
+- 明确职责：群管**不处理"邀请 bot 自己入群"**（SnowLuma `eventType=2`、NapCat/LLOneBot
+  `invited_requests`）——不通知、不入待处理列表、不提示审批；这部分交给 QQ增强2。
+- 轮询只收 `join_requests`；`invited_requests` 不再进入待处理列表。
+- 文案/日志/查询列表同步：`申请人：拉比(QQ)（邀请人：hliko(QQ)）`。
+- 兼容不变：NapCat/LLOneBot 的 type 5 本来就走 `sub_type=add`，申请人仍在 `user1`，无需改动。
 
 ### v1.2.7（2026-11-25）
 - 修复：成员信息误报「⛔ 当前处于禁言状态」。`shut_up_timestamp` 是**禁言截止时间戳**，旧代码只判断 `> 0`；

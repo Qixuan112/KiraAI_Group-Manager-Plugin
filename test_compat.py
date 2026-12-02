@@ -72,24 +72,32 @@ class Dummy:
     ns["asyncio"] = _asyncio_mod
     ns["json"] = _json_mod
     ns["logger"] = type("L", (), {"info": staticmethod(lambda *a, **k: None),
-                                  "warning": staticmethod(lambda *a, **k: None)})()
+                                  "warning": staticmethod(lambda *a, **k: None),
+                                  "debug": staticmethod(lambda *a, **k: None)})()
     ns["_UNKNOWN_ACTION_RE"] = __import__("re").compile(
         r"unknown|不支持|not.?support|invalid action|未实现|不存在|no such", __import__("re").I)
     for fname in ("_fetch_pending_requests", "check_join_requests",
                   "list_essence", "_request_key", "_parse_essence_item",
                   "_flag_sequence", "_snowluma_sub_type",
+                  "_flag_event_type", "_classify_group_event",
+                  "_dispatch_join_request", "_handle_request_event",
                   "_segments_to_text", "_web_msg_content_to_text",
                   "_fetch_msg_text", "delete_notice", "_load_seen_flags"):
         code = extract_func(fname)
         exec(compile(ast.Module(body=[ast.parse(code).body[0]], type_ignores=[]),
                      "<extracted>", "exec"), ns)
     exec(extract_assignment("_SEGMENT_PLACEHOLDERS"), ns)
+    exec(extract_assignment("JOIN_MODE_RULES"), ns)
     _fetch_pending_requests = ns["_fetch_pending_requests"]
     check_join_requests = ns["check_join_requests"]
     list_essence = ns["list_essence"]
     _request_key = staticmethod(ns["_request_key"])
     _flag_sequence = staticmethod(ns["_flag_sequence"])
     _snowluma_sub_type = staticmethod(ns["_snowluma_sub_type"])
+    _classify_group_event = staticmethod(ns["_classify_group_event"])
+    _flag_event_type = staticmethod(ns["_flag_event_type"])
+    _dispatch_join_request = ns["_dispatch_join_request"]
+    _handle_request_event = ns["_handle_request_event"]
     _parse_essence_item = ns["_parse_essence_item"]
     _web_msg_content_to_text = staticmethod(ns["_web_msg_content_to_text"])
     _fetch_msg_text = staticmethod(ns["_fetch_msg_text"])
@@ -99,6 +107,9 @@ class Dummy:
 
     def __init__(self):
         self._seen_flags = {}
+        self.emitted = []
+        self.notified = []
+        self.join_request_mode = "ask_master"
         self.saved = 0
         self.logged = []
         self.action_calls = []
@@ -121,6 +132,14 @@ class Dummy:
 
     def _save_seen_flags(self):
         self.saved += 1
+
+    async def _emit_group_event(self, adapter_name, adapter, group_id, group_name, text):
+        self.emitted.append(text)
+        return True
+
+    async def _notify_master(self, adapter, text):
+        self.notified.append(text)
+        return True
 
     def _is_admin(self, event):
         return True
@@ -149,6 +168,7 @@ class Dummy:
 class _Shim:
     _SEGMENT_PLACEHOLDERS = Dummy._SEGMENT_PLACEHOLDERS
     _segments_to_text = classmethod(Dummy.ns["_segments_to_text"])
+    _flag_event_type = staticmethod(Dummy.ns["_flag_event_type"])
 
 
 Dummy.ns["GroupManagerPlugin"] = _Shim
@@ -157,14 +177,14 @@ Dummy._segments_to_text = _Shim._segments_to_text
 PASS, FAIL = 0, []
 
 
-def check(name, cond):
+def check(name, cond, detail=""):
     global PASS
     if cond:
         PASS += 1
         print(f"  ✓ {name}")
     else:
         FAIL.append(name)
-        print(f"  ✗ {name}")
+        print(f"  ✗ {name}" + (f"  [{detail}]" if detail else ""))
 
 
 d = Dummy()
@@ -221,10 +241,9 @@ pending, err = asyncio.run(d._fetch_pending_requests(FakeAdapter(napcat2)))
 by_id = {str(p["request_id"]): p for p in (pending or [])}
 check("A6 NapCat 缺 requester_uin → 用 invitor_uin",
       by_id.get("1101", {}).get("requester_uin") == "2386319623")
-check("A6 invite 的邀请人取 actor（不显示 bot 自己）",
-      by_id.get("1102", {}).get("requester_uin") == "12345")
-check("A6 invite 标记 sub_type=invite",
-      by_id.get("1102", {}).get("_sub_type") == "invite")
+check("A6 invited_requests 被忽略（群管不处理自邀）",
+      "1102" not in by_id, str(by_id))
+check("A6 只保留加群申请", len(by_id) == 1, str(by_id))
 
 # A7: SnowLuma 邀请（requester==invitor）→ invite
 snow2 = {"status": "ok", "data": [
@@ -237,8 +256,8 @@ snow2 = {"status": "ok", "data": [
 ]}
 pending, err = asyncio.run(d._fetch_pending_requests(FakeAdapter(snow2)))
 by_id = {str(p["request_id"]): p for p in (pending or [])}
-check("A7 SnowLuma invite 类型", by_id.get("2101", {}).get("_sub_type") == "invite")
-check("A7 SnowLuma add 类型", by_id.get("2102", {}).get("_sub_type") == "add")
+check("A7 SnowLuma eventType=2 自邀被忽略", "2101" not in by_id, str(by_id))
+check("A7 SnowLuma add 保留", by_id.get("2102", {}).get("_sub_type") == "add")
 
 print("== B. check_join_requests 工具（flag 展示）==")
 ev = FakeEvent()
@@ -409,6 +428,131 @@ check("G7 脏数据 = 未禁言", _mute_expiry("abc", NOW) == 0)
 check("G8 _normalize_ts 毫秒转秒", _normalize_ts(NOW * 1000) == NOW)
 check("G9 源码不再用 shut_up_timestamp > 0 判断",
       "shut_up_timestamp > 0" not in SRC)
+
+
+print("== H. SnowLuma eventType=22（成员邀请他人）与自邀忽略 ==")
+
+snow3 = {"status": "ok", "data": [
+    {"request_id": 2201, "group_id": 188395693, "requester_uin": 111,
+     "requester_nick": "拉比", "invitor_uin": 3506046659,
+     "invitor_nick": "hliko", "message": "",
+     "checked": False, "flag": "slreq:1:2201:188395693:22:0"},
+    {"request_id": 2202, "group_id": 188395693, "requester_uin": 222,
+     "requester_nick": "拉菲", "invitor_uin": 3506046659,
+     "invitor_nick": "hliko", "message": "",
+     "checked": False, "flag": "slreq:1:2202:188395693:22:0"},
+]}
+pending, err = asyncio.run(d._fetch_pending_requests(FakeAdapter(snow3)))
+by_id = {str(p["request_id"]): p for p in (pending or [])}
+check("H1 22 归加群申请", all(p.get("_sub_type") == "add" for p in pending or []))
+check("H2 22 申请人是 requester", by_id.get("2201", {}).get("requester_uin") == "111")
+check("H3 22 邀请人是 invitor", by_id.get("2201", {}).get("_inviter_uin") == "3506046659")
+check("H4 22 邀请人昵称", by_id.get("2201", {}).get("_inviter_nick") == "hliko")
+check("H5 同一邀请人两个申请人都在", {"2201", "2202"} <= set(by_id))
+
+ev22 = {"sub_type": "invite", "user_id": 3506046659, "invited_id": 111,
+        "flag": "slreq:1:2201:188395693:22:0"}
+sub, uid, inv = d._classify_group_event(ev22, "999")
+check("H6 事件 22 → add", sub == "add")
+check("H7 事件 22 申请人=invited_id", uid == "111")
+check("H8 事件 22 邀请人=user_id", inv == "3506046659")
+
+ev2 = {"sub_type": "invite", "user_id": 12345, "invited_id": 999,
+       "flag": "slreq:1:7:600:2:0"}
+check("H9 事件 eventType=2 自邀被忽略", d._classify_group_event(ev2, "999") == ("", "", ""))
+
+ev_legacy = {"sub_type": "invite", "user_id": 12345,
+             "flag": "invite:600:12345"}
+check("H10 旧 invite flag 自邀被忽略",
+      d._classify_group_event(ev_legacy, "999") == ("", "", ""))
+
+ev_add = {"sub_type": "add", "user_id": 111, "invitor_id": 3506046659}
+sub, uid, inv = d._classify_group_event(ev_add, "999")
+check("H11 LLOneBot add 带 invitor_id", (sub, uid, inv) == ("add", "111", "3506046659"))
+
+ev_napcat_invite = {"sub_type": "invite", "user_id": 12345}
+check("H12 NapCat 自邀（无 invited_id）被忽略",
+      d._classify_group_event(ev_napcat_invite, "999") == ("", "", ""))
+
+
+# H13/H14：实际通知文案（不是只看字段）
+r22 = {
+    "group_id": "188395693", "group_name": "绿岛酒吧",
+    "requester_uin": "111", "requester_nick": "拉比",
+    "message": "", "flag": "slreq:1:2201:188395693:22:0",
+    "request_id": "2201", "_sub_type": "add",
+    "_inviter_uin": "3506046659", "_inviter_nick": "hliko",
+}
+d.join_request_mode = "ask_master"
+d.emitted.clear()
+asyncio.run(d._dispatch_join_request("qq1", object(), r22))
+text = d.emitted[-1] if d.emitted else ""
+check("H13 通知含申请人 QQ", "111" in text, text)
+check("H13 通知含申请人昵称", "拉比" in text, text)
+check("H13 通知含邀请人 QQ", "3506046659" in text, text)
+check("H13 通知含邀请人昵称", "hliko" in text, text)
+check("H13 通知 sub_type=add", "sub_type=add" in text, text)
+check("H13 不再写成邀请 bot", "邀请你加入群" not in text, text)
+check("H13 不再出现群邀请标题", "系统事件：群邀请" not in text, text)
+d.join_request_mode = "notify_only"
+d.notified.clear()
+asyncio.run(d._dispatch_join_request("qq1", object(), r22))
+ntext = d.notified[-1] if d.notified else ""
+check("H14 notify_only 含申请人", "申请人：拉比(111)" in ntext, ntext)
+check("H14 notify_only 含邀请人", "邀请人：hliko(3506046659)" in ntext, ntext)
+d.join_request_mode = "ask_master"
+
+
+# H15/H16：事件入口（真实 _handle_request_event）——22 入库，自邀静默跳过
+class _Client22:
+    self_id = "999"
+    async def send_action(self, action, params):
+        if action == "get_group_info":
+            return {"data": {"group_name": "绿岛酒吧"}}
+        if action == "get_stranger_info":
+            return {"data": {"nickname": f"N{params.get('user_id')}"}}
+        return {}
+
+class _Adapter22:
+    def __init__(self, client):
+        self._client = client
+    def get_client(self):
+        return self._client
+
+_client22 = _Client22()
+_adapter22 = _Adapter22(_client22)
+d._fake_adapter = _adapter22
+d._get_qq_adapters = lambda: [("qq1", _adapter22)]
+_dispatch_calls = []
+async def _fake_dispatch(adapter_name, adapter, r):
+    _dispatch_calls.append(r)
+    return True
+d._dispatch_join_request = _fake_dispatch
+
+_ev22 = {
+    "post_type": "request", "request_type": "group", "sub_type": "invite",
+    "group_id": 188395693, "user_id": 3506046659, "invited_id": 111,
+    "comment": "", "flag": "slreq:1:2201:188395693:22:0",
+}
+asyncio.run(d._handle_request_event(_ev22, _client22))
+check("H15 事件 22 入库", len(_dispatch_calls) == 1, str(_dispatch_calls))
+if _dispatch_calls:
+    r = _dispatch_calls[0]
+    check("H15 事件 22 申请人", r.get("requester_uin") == "111", str(r))
+    check("H15 事件 22 邀请人", r.get("_inviter_uin") == "3506046659", str(r))
+    check("H15 事件 22 申请人昵称", r.get("requester_nick") == "N111", str(r))
+    check("H15 事件 22 邀请人昵称", r.get("_inviter_nick") == "N3506046659", str(r))
+
+_dispatch_calls.clear()
+_seen_before = len(d._seen_flags)
+_ev2 = {
+    "post_type": "request", "request_type": "group", "sub_type": "invite",
+    "group_id": 700, "user_id": 12345, "invited_id": 999,
+    "comment": "", "flag": "slreq:1:7:700:2:0",
+}
+asyncio.run(d._handle_request_event(_ev2, _client22))
+check("H16 自邀不触发通知", len(_dispatch_calls) == 0, str(_dispatch_calls))
+check("H16 自邀静默记 seen", len(d._seen_flags) == _seen_before + 1)
 
 print(f"\n{'='*46}\n通过 {PASS} 条" + (f"，失败 {len(FAIL)} 条: {FAIL}" if FAIL else "，全部绿 ✓"))
 sys.exit(1 if FAIL else 0)
