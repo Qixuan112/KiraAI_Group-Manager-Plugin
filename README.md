@@ -235,6 +235,22 @@ v1.2.0 起配置按分组管理（WebUI 中按分组展示）。旧版平铺配�
 <details>
 <summary>点击展开</summary>
 
+### v1.4.1（2026-12-21）
+- 🐞 **修复：SnowLuma 1.14.x（旧版 ≤2.4.0）列表行拿不到申请人 QQ，`group_check_join_requests`
+  显示「申请人：(?)」**。原因：旧版 `get_group_system_msg` 对加群申请把 invitor 当 requester
+  （直申时为 0）且不输出 target 字段。现在会用同版本的 `get_group_ignored_notifies`
+  （其 `requester_uin` 直接是 targetUin）按 flag 匹配尽量补全申请人/昵称/验证消息；
+  补不到时显示「QQ 未知（协议端未返回）」并在末尾说明原因（不是申请人资料为空），仍可用 `request_flag` 审批。
+  群事件里的加群申请（含 1.14.20 的 group_invite 轮询事件，`invited_id` 即申请人）也会写入本地登记表；
+  这类「先前以申请人未知的 key 标过已见」的请求在事件补全 QQ 后不会重复通知。
+- ℹ️ **已知限制（SnowLuma 1.14.x 主收件箱）**：flag `:0`（主收件箱）的存量申请，1.14.x 的
+  所有 OneBot 接口都不输出申请人 QQ（target 字段被丢弃），无法从接口补全；可让 SnowLuma 重启
+  （其 GroupRequestPoller 会把待处理申请作为 group_invite 事件重发，`invited_id` 即申请人，插件会补全）
+  或升级 SnowLuma ≥2.4.1（列表带 `target_uin`）。已过滤收件箱（flag `:1`）可由本版自动补全。
+- 🔌 **request 事件通道更稳**：每次 LLM 请求 / 每条 QQ 消息都幂等确认 request 钩子装在当前 client 上
+  （KiraAI 的 QQ 适配器 WS 重连后会新建 client，旧回调随之消失；ensure_hook 对已挂 client 是 O(1) 短路）。
+- ✅ test_compat 新增 Y 组 18 条（227 条全绿）。
+
 ### v1.4.0（2026-12-21）
 - 🐞 **修复：真加群申请被当成"邀请 bot 自己"整条丢掉，导致 `group_check_join_requests` 恒返回
   「当前没有待处理的加群申请」、Bot 误说"申请已经过期了"**。
