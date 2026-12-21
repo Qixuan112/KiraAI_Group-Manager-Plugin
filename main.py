@@ -1536,7 +1536,51 @@ class GroupManagerPlugin(BasePlugin):
         同时把 open 决策里引用的旧 flag 换成新的（申请人重新提交后仍能一次批对）。
         """
         now = time.time()
+        flag = str(flag or "").strip()
+        seq = str(seq or "")
+        # 同一请求在不同 SnowLuma 版本下 flag 会变（eventType 段：旧版 2 / 新版 1），
+        # 但 (群号, seq) 不变 —— 按 seq 认作同一条申请并迁到新 flag，
+        # 否则升级后 check 会并列两条（一条实时、一条「本地记录」的 (?)）。
+        if seq:
+            for old in self._pending_requests.values():
+                if str(old.get("seq") or "") != seq:
+                    continue
+                if str(old.get("flag") or "") == flag:
+                    continue
+                old_gid = str(old.get("group_id") or "")
+                if group_id and old_gid and old_gid != str(group_id):
+                    continue
+                if not group_id and old_gid:
+                    group_id = old_gid
+                if not group_name and old.get("group_name"):
+                    group_name = str(old.get("group_name") or "")
+                if not uid and old.get("applicant_uid"):
+                    uid = str(old.get("applicant_uid") or "")
+                if not nick and old.get("applicant_nick"):
+                    nick = str(old.get("applicant_nick") or "")
+                if not comment and old.get("comment"):
+                    comment = str(old.get("comment") or "")
+                if not inviter_uid and old.get("inviter_uid"):
+                    inviter_uid = str(old.get("inviter_uid") or "")
+                if not inviter_nick and old.get("inviter_nick"):
+                    inviter_nick = str(old.get("inviter_nick") or "")
         key = self._join_key(flag, group_id, seq, uid)
+        if seq:
+            for k, old in list(self._pending_requests.items()):
+                if k == key:
+                    continue
+                if str(old.get("seq") or "") != seq:
+                    continue
+                old_gid = str(old.get("group_id") or "")
+                if group_id and old_gid and old_gid != str(group_id):
+                    continue
+                if old.get("status") == "pending":
+                    old["status"] = "superseded"
+                    old["superseded_by"] = key
+                    old["last_seen"] = now
+                    self._retarget_decision_item(
+                        str(old.get("flag") or ""), key,
+                        comment=comment, nick=nick, seq=seq, uid=uid)
         if group_id and uid:
             for k, old in self._pending_requests.items():
                 if k == key or old.get("status") != "pending":
@@ -1548,7 +1592,7 @@ class GroupManagerPlugin(BasePlugin):
                     old["last_seen"] = now
                     self._retarget_decision_item(
                         str(old.get("flag") or ""), key,
-                        comment=comment, nick=nick, seq=seq)
+                        comment=comment, nick=nick, seq=seq, uid=uid)
         entry = self._pending_requests.get(key)
         if entry is None:
             entry = {
@@ -1671,9 +1715,10 @@ class GroupManagerPlugin(BasePlugin):
         }
 
     def _retarget_decision_item(self, old_flag: str, new_flag: str, *,
-                                comment=None, nick: str = "", seq: str = ""):
+                                comment=None, nick: str = "", seq: str = "",
+                                uid: str = ""):
         """申请人重新提交（旧 flag 被取代）时，把 open 决策里引用的 flag 换成新的，
-        并同步这次提交带来的新验证消息/昵称/序列号。"""
+        并同步这次提交带来的新验证消息/昵称/序列号/申请人。"""
         old_flag = str(old_flag or "").strip()
         new_flag = str(new_flag or "").strip()
         if not old_flag or not new_flag or old_flag == new_flag:
@@ -1691,6 +1736,8 @@ class GroupManagerPlugin(BasePlugin):
                         item["nick"] = str(nick)
                     if seq:
                         item["seq"] = str(seq)
+                    if uid:
+                        item["uid"] = str(uid)
 
     def _open_decision_for_group(self, group_id: str, adapter_name: str = "") -> dict | None:
         """找同群（且同适配器，若双方都有记录）的 open 决策。
@@ -1985,6 +2032,12 @@ class GroupManagerPlugin(BasePlugin):
                         r["requester_nick"] = entry["applicant_nick"]
                 key = self._request_key(r)
                 if key in self._seen_flags:
+                    continue
+                # 同一请求旧版（申请人未知）见过 → 升级后补全 QQ，不再重复通知
+                if r.get("requester_uin") and (
+                        f"{r.get('group_id')}::{r.get('request_id')}" in self._seen_flags):
+                    self._seen_flags[key] = None
+                    changed = True
                     continue
                 if first_run:
                     # 首轮只建立基线，存量申请不打扰（避免插件一装就轰炸）
