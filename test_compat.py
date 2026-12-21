@@ -1607,5 +1607,55 @@ check("Y8 登记表补全 uid",
 check("Y8 新 key 也标记已见",
       "990001888:990000003:1797832968533576" in y8._seen_flags, str(list(y8._seen_flags)))
 
+print("== Z. SnowLuma 升级后 flag 换代（eventType 2→1）同一请求不并列两条 ==")
+
+_NEW_ROW = {"group_id": 990001888, "group_name": "绿岛酒吧", "request_id": 1797832968533576,
+            "requester_uin": 990000003, "requester_nick": "没礼帽", "invitor_uin": 0,
+            "invitor_nick": "", "message": "", "checked": False,
+            "flag": "slreq:1:1797832968533576:990001888:1:0"}
+_OLD_FLAG = "slreq:1:1797832968533576:990001888:2:0"
+_NEW_FLAG = "slreq:1:1797832968533576:990001888:1:0"
+
+# Z1: 升级前遗留的本地条目（uid 空、flag :2:0）+ 升级后实时行（uid 有、flag :1:0）
+z1 = Dummy()
+z1.adapter_holder["adapter"] = _MultiAdapter(_MultiClient({
+    "get_group_system_msg": {"status": "ok", "retcode": 0, "data": [_NEW_ROW]},
+    "get_group_ignored_notifies": {"status": "ok", "retcode": 0, "data": []},
+}))
+z1._register_pending(flag=_OLD_FLAG, seq="1797832968533576", group_id="990001888",
+                     group_name="绿岛酒吧", uid="", comment="", source="check")
+out = asyncio.run(z1.check_join_requests(FakeEvent(), group_id="990001888"))
+check("Z1 只剩一条申请", out.count("request_flag=") == 1, out)
+check("Z1 显示新 flag", _NEW_FLAG in out, out)
+check("Z1 不再出现 (?) / QQ 未知", "(?)" not in out and "QQ 未知" not in out, out)
+check("Z1 旧条目标 superseded", z1._pending_requests[_OLD_FLAG]["status"] == "superseded",
+      str(z1._pending_requests[_OLD_FLAG]))
+check("Z1 新条目带申请人", z1._pending_requests[_NEW_FLAG]["applicant_uid"] == "990000003",
+      str(z1._pending_requests.get(_NEW_FLAG)))
+
+# Z2: 已建决策里的旧 flag 也要换成新 flag
+z2 = Dummy()
+z2._register_pending(flag=_OLD_FLAG, seq="1797832968533576", group_id="990001888",
+                     group_name="绿岛酒吧", uid="", comment="", source="check")
+dec, _ = z2._create_or_merge_decision(group_id="990001888", group_name="绿岛酒吧",
+                                      items=[z2._decision_item(z2._pending_requests[_OLD_FLAG])])
+z2._register_pending(flag=_NEW_FLAG, seq="1797832968533576", group_id="990001888",
+                     group_name="绿岛酒吧", uid="990000003", nick="没礼帽", source="check")
+pend = [e for e in z2._pending_requests.values() if e.get("status") == "pending"]
+check("Z2 pending 只剩一条", len(pend) == 1, str([e.get("flag") for e in pend]))
+check("Z2 决策条目指向新 flag", dec["items"][0]["flag"] == _NEW_FLAG, str(dec["items"]))
+check("Z2 决策条目补齐 uid", str(dec["items"][0].get("uid")) == "990000003", str(dec["items"]))
+
+# Z3: 反向：先新后旧（事件带旧 flag 的畸形场景）→ 不新增并列条目
+z3 = Dummy()
+z3._register_pending(flag=_NEW_FLAG, seq="1797832968533576", group_id="990001888",
+                     uid="990000003", nick="没礼帽", source="event")
+z3._register_pending(flag=_OLD_FLAG, seq="1797832968533576", group_id="990001888",
+                     uid="", nick="", source="check")
+pend3 = [e for e in z3._pending_requests.values() if e.get("status") == "pending"]
+check("Z3 后到旧 flag 不产生第二条", len(pend3) == 1, str([e.get("flag") for e in pend3]))
+check("Z3 保留新 flag 的申请人", z3._pending_requests[_NEW_FLAG]["applicant_uid"] == "990000003",
+      str(z3._pending_requests[_NEW_FLAG]))
+
 print(f"\n{'='*46}\n通过 {PASS} 条" + (f"，失败 {len(FAIL)} 条: {FAIL}" if FAIL else "，全部绿 ✓"))
 sys.exit(1 if FAIL else 0)

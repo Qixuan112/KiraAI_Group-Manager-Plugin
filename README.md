@@ -235,6 +235,14 @@ v1.2.0 起配置按分组管理（WebUI 中按分组展示）。旧版平铺配�
 <details>
 <summary>点击展开</summary>
 
+### v1.4.2（2026-12-22）
+- 🐞 **修复：SnowLuma 升级（1.14.x → 2.4.x）后同一加群申请在 `group_check_join_requests` 里并列两条**。
+  升级后同一请求的 flag 的 eventType 段会变（`…:2:0` → `…:1:0`，seq 不变）；插件原先按 flag 做键，
+  导致升级前遗留的本地条目（申请人未知 → 显示 `(?)`）和升级后的实时条目同时列出。
+  现在 `_register_pending` 按 (群号, seq) 认作同一条申请并把旧条目迁到新 flag（旧条标 superseded、
+  open 决策条目同步换 flag 并补上申请人）；轮询路径也不会再用旧「申请人未知」的去重键重复通知。
+- ✅ test_compat 新增 Z 组 10 条（237 条全绿）。
+
 ### v1.4.1（2026-12-21）
 - 🐞 **修复：SnowLuma 1.14.x（旧版 ≤2.4.0）列表行拿不到申请人 QQ，`group_check_join_requests`
   显示「申请人：(?)」**。原因：旧版 `get_group_system_msg` 对加群申请把 invitor 当 requester
