@@ -217,7 +217,7 @@ class Dummy:
         self._decisions = {}
         self._decision_seq = 0
         self._legacy_snowluma_adapters = set()
-        self.master_qq = "769690776"
+        self.master_qq = "990000001"
         self._state_saves = 0
         self._tmpdir = __import__("tempfile").mkdtemp(prefix="gm_join_state_")
         _tmpdir = self._tmpdir
@@ -360,7 +360,7 @@ check("A5 失败响应正常返回 err", err == "boom" and pending is None)
 
 # A6: NapCat join_requests 没有 requester_uin → 用 invitor_uin（= user1 = 申请人）
 napcat2 = {"status": "ok", "data": {"join_requests": [
-    {"request_id": 1101, "group_id": 123, "invitor_uin": 2386319623,
+    {"request_id": 1101, "group_id": 123, "invitor_uin": 990000004,
      "requester_nick": "拾雨", "message": "hi", "checked": False, "actor": 0},
 ], "invited_requests": [
     {"request_id": 1102, "group_id": 456, "invitor_uin": 999,
@@ -369,7 +369,7 @@ napcat2 = {"status": "ok", "data": {"join_requests": [
 pending, err = asyncio.run(d._fetch_pending_requests(FakeAdapter(napcat2)))
 by_id = {str(p["request_id"]): p for p in (pending or [])}
 check("A6 NapCat 缺 requester_uin → 用 invitor_uin",
-      by_id.get("1101", {}).get("requester_uin") == "2386319623")
+      by_id.get("1101", {}).get("requester_uin") == "990000004")
 check("A6 invited_requests 被忽略（群管不处理自邀）",
       "1102" not in by_id, str(by_id))
 check("A6 只保留加群申请", len(by_id) == 1, str(by_id))
@@ -393,7 +393,7 @@ snow2 = {"status": "ok", "data": [
      "target_uin": 888, "target_nick": "小白", "invitor_uin": 12345, "invitor_nick": "邀请人",
      "message": "", "checked": False, "flag": "slreq:1:2105:456:2:0"},
     # 新版 SnowLuma：普通加群 eventType=1
-    {"request_id": 2102, "group_id": 123, "requester_uin": 2386319623,
+    {"request_id": 2102, "group_id": 123, "requester_uin": 990000004,
      "requester_nick": "拾雨", "invitor_uin": 0, "invitor_nick": "",
      "message": "hi", "checked": False, "flag": "slreq:1:2102:123:1:0"},
 ]}
@@ -434,7 +434,7 @@ print("== D. list_essence 四形态正文兼容（v1.2.4 核心修复）==")
 
 # D1: 旧版 SnowLuma 透传 QQ web 原始格式 —— msg_content / sender_uin /
 #     add_digest_*，无 message_id（2026-10-08 用户线上命中的真实场景）
-D1_ITEM = {"sender_nick": "爱理奈", "sender_uin": "769690776", "sender_time": 1753934607,
+D1_ITEM = {"sender_nick": "爱理奈", "sender_uin": "990000001", "sender_time": 1753934607,
            "add_digest_uin": "111", "add_digest_nick": "C7", "add_digest_time": 1753934700,
            "msg_content": [{"msg_type": 1, "text": "网线保住了，下次还测233"}]}
 d2.essence_data = [D1_ITEM]
@@ -452,7 +452,7 @@ check("D2 混合内容占位符渲染", "看这个[图片][表情]" in out)
 
 # D3: LLOneBot 形态 —— 只有元数据，无 content/msg_content，有 message_id
 #     → get_msg 反查出正文
-D3_ITEM = {"sender_id": 769690776, "sender_nick": "爱理奈", "sender_time": 1753934607,
+D3_ITEM = {"sender_id": 990000001, "sender_nick": "爱理奈", "sender_time": 1753934607,
            "operator_id": 111, "operator_nick": "C7", "operator_time": 1753934700,
            "message_id": -12345}
 d3 = Dummy()
@@ -581,29 +581,29 @@ check("G9 源码不再用 shut_up_timestamp > 0 判断",
 print("== H. SnowLuma eventType=22（成员邀请他人）与自邀忽略 ==")
 
 snow3 = {"status": "ok", "data": [
-    {"request_id": 2201, "group_id": 188395693, "requester_uin": 111,
-     "requester_nick": "拉比", "invitor_uin": 3506046659,
+    {"request_id": 2201, "group_id": 990001888, "requester_uin": 111,
+     "requester_nick": "拉比", "invitor_uin": 990000005,
      "invitor_nick": "hliko", "message": "",
-     "checked": False, "flag": "slreq:1:2201:188395693:22:0"},
-    {"request_id": 2202, "group_id": 188395693, "requester_uin": 222,
-     "requester_nick": "拉菲", "invitor_uin": 3506046659,
+     "checked": False, "flag": "slreq:1:2201:990001888:22:0"},
+    {"request_id": 2202, "group_id": 990001888, "requester_uin": 222,
+     "requester_nick": "拉菲", "invitor_uin": 990000005,
      "invitor_nick": "hliko", "message": "",
-     "checked": False, "flag": "slreq:1:2202:188395693:22:0"},
+     "checked": False, "flag": "slreq:1:2202:990001888:22:0"},
 ]}
 pending, err = asyncio.run(d._fetch_pending_requests(FakeAdapter(snow3)))
 by_id = {str(p["request_id"]): p for p in (pending or [])}
 check("H1 22 归加群申请", all(p.get("_sub_type") == "add" for p in pending or []))
 check("H2 22 申请人是 requester", by_id.get("2201", {}).get("requester_uin") == "111")
-check("H3 22 邀请人是 invitor", by_id.get("2201", {}).get("_inviter_uin") == "3506046659")
+check("H3 22 邀请人是 invitor", by_id.get("2201", {}).get("_inviter_uin") == "990000005")
 check("H4 22 邀请人昵称", by_id.get("2201", {}).get("_inviter_nick") == "hliko")
 check("H5 同一邀请人两个申请人都在", {"2201", "2202"} <= set(by_id))
 
-ev22 = {"sub_type": "invite", "user_id": 3506046659, "invited_id": 111,
-        "flag": "slreq:1:2201:188395693:22:0"}
+ev22 = {"sub_type": "invite", "user_id": 990000005, "invited_id": 111,
+        "flag": "slreq:1:2201:990001888:22:0"}
 sub, uid, inv = d._classify_group_event(ev22, "999")
 check("H6 事件 22 → add", sub == "add")
 check("H7 事件 22 申请人=invited_id", uid == "111")
-check("H8 事件 22 邀请人=user_id", inv == "3506046659")
+check("H8 事件 22 邀请人=user_id", inv == "990000005")
 
 ev2 = {"sub_type": "invite", "user_id": 12345, "invited_id": 999,
        "flag": "slreq:1:7:600:2:0"}
@@ -614,9 +614,9 @@ ev_legacy = {"sub_type": "invite", "user_id": 12345,
 check("H10 旧 invite flag 自邀被忽略",
       d._classify_group_event(ev_legacy, "999") == ("", "", ""))
 
-ev_add = {"sub_type": "add", "user_id": 111, "invitor_id": 3506046659}
+ev_add = {"sub_type": "add", "user_id": 111, "invitor_id": 990000005}
 sub, uid, inv = d._classify_group_event(ev_add, "999")
-check("H11 LLOneBot add 带 invitor_id", (sub, uid, inv) == ("add", "111", "3506046659"))
+check("H11 LLOneBot add 带 invitor_id", (sub, uid, inv) == ("add", "111", "990000005"))
 
 ev_napcat_invite = {"sub_type": "invite", "user_id": 12345}
 check("H12 NapCat 自邀（无 invited_id）被忽略",
@@ -625,11 +625,11 @@ check("H12 NapCat 自邀（无 invited_id）被忽略",
 
 # H13/H14：实际通知文案（不是只看字段）
 r22 = {
-    "group_id": "188395693", "group_name": "绿岛酒吧",
+    "group_id": "990001888", "group_name": "绿岛酒吧",
     "requester_uin": "111", "requester_nick": "拉比",
-    "message": "", "flag": "slreq:1:2201:188395693:22:0",
+    "message": "", "flag": "slreq:1:2201:990001888:22:0",
     "request_id": "2201", "_sub_type": "add",
-    "_inviter_uin": "3506046659", "_inviter_nick": "hliko",
+    "_inviter_uin": "990000005", "_inviter_nick": "hliko",
 }
 d.join_request_mode = "ask_master"
 d.emitted.clear()
@@ -637,7 +637,7 @@ asyncio.run(d._dispatch_join_request("qq1", object(), r22))
 text = d.emitted[-1] if d.emitted else ""
 check("H13 通知含申请人 QQ", "111" in text, text)
 check("H13 通知含申请人昵称", "拉比" in text, text)
-check("H13 通知含邀请人 QQ", "3506046659" in text, text)
+check("H13 通知含邀请人 QQ", "990000005" in text, text)
 check("H13 通知含邀请人昵称", "hliko" in text, text)
 check("H13 通知 sub_type=add", "sub_type=add" in text, text)
 check("H13 不再写成邀请 bot", "邀请你加入群" not in text, text)
@@ -647,7 +647,7 @@ d.notified.clear()
 asyncio.run(d._dispatch_join_request("qq1", object(), r22))
 ntext = d.notified[-1] if d.notified else ""
 check("H14 notify_only 含申请人", "申请人：拉比(111)" in ntext, ntext)
-check("H14 notify_only 含邀请人", "邀请人：hliko(3506046659)" in ntext, ntext)
+check("H14 notify_only 含邀请人", "邀请人：hliko(990000005)" in ntext, ntext)
 d.join_request_mode = "ask_master"
 
 
@@ -679,17 +679,17 @@ d._dispatch_join_request = _fake_dispatch
 
 _ev22 = {
     "post_type": "request", "request_type": "group", "sub_type": "invite",
-    "group_id": 188395693, "user_id": 3506046659, "invited_id": 111,
-    "comment": "", "flag": "slreq:1:2201:188395693:22:0",
+    "group_id": 990001888, "user_id": 990000005, "invited_id": 111,
+    "comment": "", "flag": "slreq:1:2201:990001888:22:0",
 }
 asyncio.run(d._handle_request_event(_ev22, _client22))
 check("H15 事件 22 入库", len(_dispatch_calls) == 1, str(_dispatch_calls))
 if _dispatch_calls:
     r = _dispatch_calls[0]
     check("H15 事件 22 申请人", r.get("requester_uin") == "111", str(r))
-    check("H15 事件 22 邀请人", r.get("_inviter_uin") == "3506046659", str(r))
+    check("H15 事件 22 邀请人", r.get("_inviter_uin") == "990000005", str(r))
     check("H15 事件 22 申请人昵称", r.get("requester_nick") == "N111", str(r))
-    check("H15 事件 22 邀请人昵称", r.get("_inviter_nick") == "N3506046659", str(r))
+    check("H15 事件 22 邀请人昵称", r.get("_inviter_nick") == "N990000005", str(r))
 
 _dispatch_calls.clear()
 _seen_before = len(d._seen_flags)
@@ -715,23 +715,23 @@ check("I1 空响应兜底", d._error_text({}) == "未知错误")
 
 # I2: 登记表 + 同一人重新提交 → 旧条 superseded
 di = Dummy()
-di._register_pending(flag="slreq:1:100:188395693:2:0", seq="100", group_id="188395693",
-                     group_name="绿岛酒吧", uid="2336377720", nick="没礼帽",
+di._register_pending(flag="slreq:1:100:990001888:2:0", seq="100", group_id="990001888",
+                     group_name="绿岛酒吧", uid="990000003", nick="没礼帽",
                      comment="", source="event")
-e2 = di._register_pending(flag="slreq:1:200:188395693:2:0", seq="200", group_id="188395693",
-                          group_name="绿岛酒吧", uid="2336377720", nick="没礼帽",
+e2 = di._register_pending(flag="slreq:1:200:990001888:2:0", seq="200", group_id="990001888",
+                          group_name="绿岛酒吧", uid="990000003", nick="没礼帽",
                           comment="再来", source="event")
 check("I2 新申请入库", e2["status"] == "pending")
 check("I2 旧申请标 superseded",
-      di._pending_requests["slreq:1:100:188395693:2:0"]["status"] == "superseded")
+      di._pending_requests["slreq:1:100:990001888:2:0"]["status"] == "superseded")
 check("I2 superseded_by 指向新 flag",
-      di._pending_requests["slreq:1:100:188395693:2:0"]["superseded_by"]
-      == "slreq:1:200:188395693:2:0")
+      di._pending_requests["slreq:1:100:990001888:2:0"]["superseded_by"]
+      == "slreq:1:200:990001888:2:0")
 check("I2 最新 flag 解析",
-      di._resolve_current_flag(di._pending_requests["slreq:1:100:188395693:2:0"])
-      == "slreq:1:200:188395693:2:0")
+      di._resolve_current_flag(di._pending_requests["slreq:1:100:990001888:2:0"])
+      == "slreq:1:200:990001888:2:0")
 check("I2 _find_pending(uid) 取最新",
-      di._find_pending(uid="2336377720")["flag"] == "slreq:1:200:188395693:2:0")
+      di._find_pending(uid="990000003")["flag"] == "slreq:1:200:990001888:2:0")
 
 # I3: 旧 SnowLuma 行（requester=0）+ 本地登记 → check 能列出真实申请人
 di3 = Dummy()
@@ -741,19 +741,19 @@ di3.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data
      "checked": False, "flag": "slreq:1:100:123:2:0"},
 ]})
 di3._register_pending(flag="slreq:1:100:123:2:0", seq="100", group_id="123", group_name="G",
-                      uid="2336377720", nick="没礼帽", comment="hi", source="event")
+                      uid="990000003", nick="没礼帽", comment="hi", source="event")
 out = asyncio.run(di3.check_join_requests(FakeEvent()))
 check("I3 旧 SnowLuma 行不再为空", "待处理加群申请" in out, out)
-check("I3 用本地登记的申请人补全", "没礼帽(2336377720)" in out, out)
+check("I3 用本地登记的申请人补全", "没礼帽(990000003)" in out, out)
 check("I3 带 flag", "slreq:1:100:123:2:0" in out, out)
 
 # I4: 列表为空但登记表还有 pending → 仍列出并标来源
 di4 = Dummy()
 di4.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": []})
 di4._register_pending(flag="slreq:1:300:123:2:0", seq="300", group_id="123", group_name="G",
-                      uid="2382937436", nick="纯白配色", comment="c7姐姐", source="event")
+                      uid="990000011", nick="纯白配色", comment="c7姐姐", source="event")
 out = asyncio.run(di4.check_join_requests(FakeEvent()))
-check("I4 列表为空仍列出本地记录", "纯白配色(2382937436)" in out, out)
+check("I4 列表为空仍列出本地记录", "纯白配色(990000011)" in out, out)
 check("I4 标注来源=本地记录", "来源：本地记录" in out, out)
 
 # I5: 列表与登记表都空 → 明确提示不要推断过期
@@ -765,9 +765,9 @@ check("I5 空列表文案提醒不要误判过期", "不等于一定没有申请
 # I6: ask_master 生成决策并绑定申请
 di6 = Dummy()
 di6._register_pending(flag="slreq:1:3511:123:2:0", seq="3511", group_id="123", group_name="G",
-                      uid="2336377720", nick="没礼帽", comment="", source="event")
+                      uid="990000003", nick="没礼帽", comment="", source="event")
 di6._register_pending(flag="slreq:1:3800:123:2:0", seq="3800", group_id="123", group_name="G",
-                      uid="2382937436", nick="纯白配色", comment="让我进去", source="event")
+                      uid="990000011", nick="纯白配色", comment="让我进去", source="event")
 out = asyncio.run(di6.ask_master(FakeEvent(), "两个加群申请，批还是拒？"))
 check("I6 ask_master 返回决策号", "决策 D1" in out, out)
 dec = di6._decisions.get("D1")
@@ -782,11 +782,11 @@ check("I6 DM 提示给出 handle(decision_id) 指引",
 
 # I7: 同一人重新提交 → 决策里的旧 flag 自动换成新 flag
 di6._register_pending(flag="slreq:1:3853:123:2:0", seq="3853", group_id="123", group_name="G",
-                      uid="2382937436", nick="纯白配色", comment="重来", source="event")
+                      uid="990000011", nick="纯白配色", comment="重来", source="event")
 flags = [it.get("flag") for it in di6._decisions["D1"]["items"]]
 check("I7 决策 item 换成最新 flag",
       "slreq:1:3853:123:2:0" in flags and "slreq:1:3800:123:2:0" not in flags, str(flags))
-_it2 = [it for it in di6._decisions["D1"]["items"] if it["uid"] == "2382937436"][0]
+_it2 = [it for it in di6._decisions["D1"]["items"] if it["uid"] == "990000011"][0]
 check("I7 决策 item 同步新验证消息", _it2["comment"] == "重来", _it2["comment"])
 
 # I8: 主人说「都同意」→ group_handle_join_request(decision_id=...) 逐条通过
@@ -801,9 +801,9 @@ check("I8 登记表标 handled",
 # I9: 审批失败自动换新 flag 重试（登记表不知道新 flag，靠实时列表找到）
 di9 = Dummy()
 di9._register_pending(flag="slreq:1:3511:123:2:0", seq="3511", group_id="123", group_name="G",
-                      uid="2336377720", nick="没礼帽", comment="", source="event")
+                      uid="990000003", nick="没礼帽", comment="", source="event")
 di9.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": [
-    {"group_id": 123, "group_name": "G", "request_id": 4000, "requester_uin": 2336377720,
+    {"group_id": 123, "group_name": "G", "request_id": 4000, "requester_uin": 990000003,
      "requester_nick": "没礼帽", "message": "重来", "checked": False,
      "flag": "slreq:1:4000:123:2:0"},
 ]})
@@ -817,7 +817,7 @@ check("I9 调用两次且第二次是新 flag",
 # I10: 审批失败且没有新 flag → 错误带原因 + 失效提示（不再是一句未知错误）
 di10 = Dummy()
 di10._register_pending(flag="slreq:1:3511:123:2:0", seq="3511", group_id="123", group_name="G",
-                       uid="2336377720", nick="没礼帽", comment="", source="event")
+                       uid="990000003", nick="没礼帽", comment="", source="event")
 di10.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": []})
 di10.approve_behavior = ["group request not found"]
 out = asyncio.run(di10.handle_join_request(FakeEvent(), flag="slreq:1:3511:123:2:0", approve=True))
@@ -827,7 +827,7 @@ check("I10 附失效/已处理提示", "该申请可能已被处理" in out, out
 # I11: handle_join_request(decision_id=...) 等价于 resolve
 di11 = Dummy()
 di11._register_pending(flag="slreq:1:3511:123:2:0", seq="3511", group_id="123", group_name="G",
-                       uid="2336377720", nick="没礼帽", comment="", source="event")
+                       uid="990000003", nick="没礼帽", comment="", source="event")
 di11._create_or_merge_decision(group_id="123", group_name="G",
                                items=[di11._decision_item(di11._pending_requests["slreq:1:3511:123:2:0"])])
 out = asyncio.run(di11.handle_join_request(FakeEvent(), decision_id="D1", approve=False))
@@ -835,7 +835,7 @@ check("I11 decision_id 路径可拒绝", "已拒绝" in out and di11.approve_fla
 
 # I12: 主人私聊识别 / session peer 兼容
 dm_ev = type("E", (), {
-    "session": type("S", (), {"session_type": "dm", "peer_id": "769690776"})()})()
+    "session": type("S", (), {"session_type": "dm", "peer_id": "990000001"})()})()
 check("I12 主人私聊识别", d._is_master_dm(dm_ev) is True)
 check("I12 非主人私聊不算",
       d._is_master_dm(type("E", (), {"session": type("S", (), {
@@ -849,7 +849,7 @@ check("I12 新 peer_id 优先",
 di13 = Dummy()
 di13.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": []})
 di13._register_pending(flag="slreq:1:3511:123:2:0", seq="3511", group_id="123", group_name="G",
-                       uid="2336377720", nick="没礼帽", comment="", source="event")
+                       uid="990000003", nick="没礼帽", comment="", source="event")
 di13._create_or_merge_decision(group_id="123", group_name="G",
                                items=[di13._decision_item(di13._pending_requests["slreq:1:3511:123:2:0"])])
 out = asyncio.run(di13.check_join_requests(FakeEvent()))
@@ -1388,13 +1388,13 @@ async def _t_dispatch(adapter_name, adapter, r):
 t1._dispatch_join_request = _t_dispatch
 # 成员邀请他人（eventType 缺省），invited_id 是别人：有 self_id 兜底才判 add，否则会被当自邀丢掉
 _t_ev = {"post_type": "request", "request_type": "group", "sub_type": "invite",
-         "group_id": 188395693, "user_id": 3506046659, "invited_id": 111,
-         "comment": "", "flag": "invite:188395693:3506046659"}
+         "group_id": 990001888, "user_id": 990000005, "invited_id": 111,
+         "comment": "", "flag": "invite:990001888:990000005"}
 asyncio.run(t1._handle_request_event(_t_ev, _t_client))
 check("T1 self_id 兜底后成员邀请按 add 处理", len(_t_dispatched) == 1, str(_t_dispatched))
 if _t_dispatched:
     check("T1 申请人是 invited_id", _t_dispatched[0].get("requester_uin") == "111", str(_t_dispatched[0]))
-check("T1 登记表已写入", "invite:188395693:3506046659" in t1._pending_requests,
+check("T1 登记表已写入", "invite:990001888:990000005" in t1._pending_requests,
       str(list(t1._pending_requests)))
 
 print("== U. 换新重试成功后关闭决策条目 ==")
@@ -1489,14 +1489,14 @@ class _MultiAdapter:
         return self._client
 
 
-_LEGACY_ROW = {"group_id": 188395693, "group_name": "绿岛酒吧", "request_id": 1797832968533576,
+_LEGACY_ROW = {"group_id": 990001888, "group_name": "绿岛酒吧", "request_id": 1797832968533576,
                "requester_uin": 0, "requester_nick": "", "invitor_uin": 0, "invitor_nick": "",
                "message": "", "checked": False,
-               "flag": "slreq:1:1797832968533576:188395693:2:0"}
-_IGNORED_ROW = {"group_id": 188395693, "group_name": "绿岛酒吧", "request_id": 1797832968533576,
-                "requester_uin": 2336377720, "requester_nick": "没礼帽",
+               "flag": "slreq:1:1797832968533576:990001888:2:0"}
+_IGNORED_ROW = {"group_id": 990001888, "group_name": "绿岛酒吧", "request_id": 1797832968533576,
+                "requester_uin": 990000003, "requester_nick": "没礼帽",
                 "invitor_uin": 0, "invitor_nick": "", "message": "让我进群",
-                "checked": False, "flag": "slreq:1:1797832968533576:188395693:2:0"}
+                "checked": False, "flag": "slreq:1:1797832968533576:990001888:2:0"}
 
 # Y1: 列表行缺申请人 → get_group_ignored_notifies 补上
 _yc = _MultiClient({
@@ -1505,7 +1505,7 @@ _yc = _MultiClient({
 })
 _p, _e = asyncio.run(d._fetch_pending_requests(_MultiAdapter(_yc)))
 check("Y1 列表缺申请人行仍保留", _e is None and len(_p) == 1, f"{_e} {_p}")
-check("Y1 申请人从 ignored_notifies 补全", _p and _p[0]["requester_uin"] == "2336377720", str(_p))
+check("Y1 申请人从 ignored_notifies 补全", _p and _p[0]["requester_uin"] == "990000003", str(_p))
 check("Y1 昵称补全", _p and _p[0]["requester_nick"] == "没礼帽", str(_p))
 check("Y1 验证消息补全", _p and _p[0]["message"] == "让我进群", str(_p))
 check("Y1 确实调用了 get_group_ignored_notifies", "get_group_ignored_notifies" in _yc.calls, str(_yc.calls))
@@ -1549,7 +1549,7 @@ _y5.adapter_holder["adapter"] = _MultiAdapter(_MultiClient({
     "get_group_ignored_notifies": {"status": "ok", "retcode": 0, "data": [_IGNORED_ROW]},
 }))
 _out5 = asyncio.run(_y5.check_join_requests(_DMEvent()))
-check("Y5 补全后显示 昵称(QQ)", "没礼帽(2336377720)" in _out5, _out5)
+check("Y5 补全后显示 昵称(QQ)", "没礼帽(990000003)" in _out5, _out5)
 
 # Y6: SnowLuma 1.14.20 GroupRequestPoller 事件形状（sub_type=invite, user_id=0, invited_id=申请人, flag :2:0）
 y6 = Dummy()
@@ -1564,26 +1564,26 @@ async def _y6_dispatch(adapter_name, adapter, r):
 
 y6._dispatch_join_request = _y6_dispatch
 _y6_ev = {"post_type": "request", "request_type": "group", "sub_type": "invite",
-          "group_id": 188395693, "user_id": 0, "invited_id": 2336377720,
-          "comment": "", "flag": "slreq:1:1797832968533576:188395693:2:0"}
+          "group_id": 990001888, "user_id": 0, "invited_id": 990000003,
+          "comment": "", "flag": "slreq:1:1797832968533576:990001888:2:0"}
 asyncio.run(y6._handle_request_event(_y6_ev, _t_client))
 check("Y6 轮询事件按 add 处理", len(_y6_disp) == 1, str(_y6_disp))
-check("Y6 申请人=invited_id", _y6_disp and _y6_disp[0].get("requester_uin") == "2336377720",
+check("Y6 申请人=invited_id", _y6_disp and _y6_disp[0].get("requester_uin") == "990000003",
       str(_y6_disp))
 check("Y6 登记表记录申请人",
-      y6._pending_requests.get("slreq:1:1797832968533576:188395693:2:0", {}).get("applicant_uid")
-      == "2336377720", str(y6._pending_requests))
+      y6._pending_requests.get("slreq:1:1797832968533576:990001888:2:0", {}).get("applicant_uid")
+      == "990000003", str(y6._pending_requests))
 
 # Y7: 登记表里原有无 uid 条目，后续事件到达 → 补全 ud
 y7 = Dummy()
-y7._register_pending(flag="slreq:1:1797832968533576:188395693:2:0", seq="1797832968533576",
-                     group_id="188395693", group_name="绿岛酒吧", uid="", nick="",
+y7._register_pending(flag="slreq:1:1797832968533576:990001888:2:0", seq="1797832968533576",
+                     group_id="990001888", group_name="绿岛酒吧", uid="", nick="",
                      comment="", source="check")
-y7._register_pending(flag="slreq:1:1797832968533576:188395693:2:0", seq="1797832968533576",
-                     group_id="188395693", group_name="绿岛酒吧", uid="2336377720", nick="没礼帽",
+y7._register_pending(flag="slreq:1:1797832968533576:990001888:2:0", seq="1797832968533576",
+                     group_id="990001888", group_name="绿岛酒吧", uid="990000003", nick="没礼帽",
                      comment="hi", source="event")
-_e7 = y7._pending_requests["slreq:1:1797832968533576:188395693:2:0"]
-check("Y7 后到事件补全 uid", _e7["applicant_uid"] == "2336377720" and _e7["applicant_nick"] == "没礼帽",
+_e7 = y7._pending_requests["slreq:1:1797832968533576:990001888:2:0"]
+check("Y7 后到事件补全 uid", _e7["applicant_uid"] == "990000003" and _e7["applicant_nick"] == "没礼帽",
       str(_e7))
 
 # Y8: 之前以「申请人未知」key 见过的请求，事件补全 QQ 后不重复通知（只补登记表 uid）
@@ -1598,14 +1598,14 @@ async def _y8_dispatch(adapter_name, adapter, r):
 
 
 y8._dispatch_join_request = _y8_dispatch
-y8._seen_flags["188395693::1797832968533576"] = None   # 列表路径（uid 未知）曾标记已见
+y8._seen_flags["990001888::1797832968533576"] = None   # 列表路径（uid 未知）曾标记已见
 asyncio.run(y8._handle_request_event(_y6_ev, _t_client))
 check("Y8 不重复分发", _y8_disp == [], str(_y8_disp))
 check("Y8 登记表补全 uid",
-      y8._pending_requests.get("slreq:1:1797832968533576:188395693:2:0", {}).get("applicant_uid")
-      == "2336377720", str(y8._pending_requests))
+      y8._pending_requests.get("slreq:1:1797832968533576:990001888:2:0", {}).get("applicant_uid")
+      == "990000003", str(y8._pending_requests))
 check("Y8 新 key 也标记已见",
-      "188395693:2336377720:1797832968533576" in y8._seen_flags, str(list(y8._seen_flags)))
+      "990001888:990000003:1797832968533576" in y8._seen_flags, str(list(y8._seen_flags)))
 
 print(f"\n{'='*46}\n通过 {PASS} 条" + (f"，失败 {len(FAIL)} 条: {FAIL}" if FAIL else "，全部绿 ✓"))
 sys.exit(1 if FAIL else 0)
