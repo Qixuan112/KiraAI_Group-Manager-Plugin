@@ -99,7 +99,7 @@ class Dummy:
     ns["request_events"] = _REStub()
     ns["_UNKNOWN_ACTION_RE"] = __import__("re").compile(
         r"unknown|不支持|not.?support|invalid action|未实现|不存在|no such", __import__("re").I)
-    for fname in ("_fetch_pending_requests", "check_join_requests",
+    for fname in ("_fetch_pending_requests", "_fill_uids_from_ignored_notifies", "check_join_requests",
                   "list_essence", "get_member_list", "get_member_info", "get_notice",
                   "kick_user", "whole_ban",
                   "_request_key", "_parse_essence_item",
@@ -135,6 +135,7 @@ class Dummy:
     exec(extract_assignment("CHECK_LIST_MAX"), ns)
     exec(extract_assignment("RESOLVE_BATCH_MAX"), ns)
     _fetch_pending_requests = ns["_fetch_pending_requests"]
+    _fill_uids_from_ignored_notifies = staticmethod(ns["_fill_uids_from_ignored_notifies"])
     check_join_requests = ns["check_join_requests"]
     list_essence = ns["list_essence"]
     get_member_list = ns["get_member_list"]
@@ -1466,6 +1467,145 @@ asyncio.run(x4.kick_user(FakeEvent(), user_id="1", reject_add_request="true"))
 check("X4 kick reject='true' → True",
       x4.action_params and x4.action_params[-1].get("reject_add_request") is True,
       str(x4.action_params))
+
+print("== Y. 旧版 SnowLuma（1.14.20）申请人 QQ 缺失：ignored_notifies 补全 + 文案 ==")
+
+
+class _MultiClient:
+    def __init__(self, mapping):
+        self.mapping = mapping
+        self.calls = []
+
+    async def send_action(self, action, params):
+        self.calls.append(action)
+        return self.mapping.get(action, {"status": "ok", "retcode": 0, "data": []})
+
+
+class _MultiAdapter:
+    def __init__(self, client):
+        self._client = client
+
+    def get_client(self):
+        return self._client
+
+
+_LEGACY_ROW = {"group_id": 188395693, "group_name": "绿岛酒吧", "request_id": 1797832968533576,
+               "requester_uin": 0, "requester_nick": "", "invitor_uin": 0, "invitor_nick": "",
+               "message": "", "checked": False,
+               "flag": "slreq:1:1797832968533576:188395693:2:0"}
+_IGNORED_ROW = {"group_id": 188395693, "group_name": "绿岛酒吧", "request_id": 1797832968533576,
+                "requester_uin": 2336377720, "requester_nick": "没礼帽",
+                "invitor_uin": 0, "invitor_nick": "", "message": "让我进群",
+                "checked": False, "flag": "slreq:1:1797832968533576:188395693:2:0"}
+
+# Y1: 列表行缺申请人 → get_group_ignored_notifies 补上
+_yc = _MultiClient({
+    "get_group_system_msg": {"status": "ok", "retcode": 0, "data": [_LEGACY_ROW]},
+    "get_group_ignored_notifies": {"status": "ok", "retcode": 0, "data": [_IGNORED_ROW]},
+})
+_p, _e = asyncio.run(d._fetch_pending_requests(_MultiAdapter(_yc)))
+check("Y1 列表缺申请人行仍保留", _e is None and len(_p) == 1, f"{_e} {_p}")
+check("Y1 申请人从 ignored_notifies 补全", _p and _p[0]["requester_uin"] == "2336377720", str(_p))
+check("Y1 昵称补全", _p and _p[0]["requester_nick"] == "没礼帽", str(_p))
+check("Y1 验证消息补全", _p and _p[0]["message"] == "让我进群", str(_p))
+check("Y1 确实调用了 get_group_ignored_notifies", "get_group_ignored_notifies" in _yc.calls, str(_yc.calls))
+
+# Y2: ignored_notifies 里没有这条（主收件箱）→ uid 仍空但不崩
+_yc2 = _MultiClient({
+    "get_group_system_msg": {"status": "ok", "retcode": 0, "data": [_LEGACY_ROW]},
+    "get_group_ignored_notifies": {"status": "ok", "retcode": 0, "data": []},
+})
+_p2, _e2 = asyncio.run(d._fetch_pending_requests(_MultiAdapter(_yc2)))
+check("Y2 补不到时 uid 保持空", _e2 is None and _p2 and _p2[0]["requester_uin"] == "", str(_p2))
+
+# Y3: ignored_notifies 调不通（老版本没有这个 action）→ 不抛异常
+_yc3 = _MultiClient({
+    "get_group_system_msg": {"status": "ok", "retcode": 0, "data": [_LEGACY_ROW]},
+    "get_group_ignored_notifies": {"status": "failed", "retcode": 1404, "wording": "unknown action"},
+})
+_p3, _e3 = asyncio.run(d._fetch_pending_requests(_MultiAdapter(_yc3)))
+check("Y3 ignored_notifies 失败不影响列表", _e3 is None and _p3 and _p3[0]["requester_uin"] == "", str(_p3))
+
+# Y4: check_join_requests 文案：uid 空时不再显示 "(?)"，并带说明
+_y4 = Dummy()
+_y4.adapter_holder["adapter"] = _MultiAdapter(_MultiClient({
+    "get_group_system_msg": {"status": "ok", "retcode": 0, "data": [_LEGACY_ROW]},
+    "get_group_ignored_notifies": {"status": "ok", "retcode": 0, "data": []},
+}))
+class _DMEvent(FakeEvent):
+    def is_group_message(self):
+        return False
+
+
+_out = asyncio.run(_y4.check_join_requests(_DMEvent()))
+check("Y4 不再出现 '(?)'", "(?)" not in _out, _out)
+check("Y4 显示 QQ 未知（协议端未返回）", "QQ 未知（协议端未返回）" in _out, _out)
+check("Y4 带说明（旧版 SnowLuma 限制）", "旧版 SnowLuma" in _out and "不是申请人资料为空" in _out, _out)
+
+# Y5: 补全后正常显示 昵称(QQ)
+_y5 = Dummy()
+_y5.adapter_holder["adapter"] = _MultiAdapter(_MultiClient({
+    "get_group_system_msg": {"status": "ok", "retcode": 0, "data": [_LEGACY_ROW]},
+    "get_group_ignored_notifies": {"status": "ok", "retcode": 0, "data": [_IGNORED_ROW]},
+}))
+_out5 = asyncio.run(_y5.check_join_requests(_DMEvent()))
+check("Y5 补全后显示 昵称(QQ)", "没礼帽(2336377720)" in _out5, _out5)
+
+# Y6: SnowLuma 1.14.20 GroupRequestPoller 事件形状（sub_type=invite, user_id=0, invited_id=申请人, flag :2:0）
+y6 = Dummy()
+y6._get_qq_adapters = lambda: [("qq1", _t_adapter)]
+_y6_disp = []
+
+
+async def _y6_dispatch(adapter_name, adapter, r):
+    _y6_disp.append(r)
+    return True
+
+
+y6._dispatch_join_request = _y6_dispatch
+_y6_ev = {"post_type": "request", "request_type": "group", "sub_type": "invite",
+          "group_id": 188395693, "user_id": 0, "invited_id": 2336377720,
+          "comment": "", "flag": "slreq:1:1797832968533576:188395693:2:0"}
+asyncio.run(y6._handle_request_event(_y6_ev, _t_client))
+check("Y6 轮询事件按 add 处理", len(_y6_disp) == 1, str(_y6_disp))
+check("Y6 申请人=invited_id", _y6_disp and _y6_disp[0].get("requester_uin") == "2336377720",
+      str(_y6_disp))
+check("Y6 登记表记录申请人",
+      y6._pending_requests.get("slreq:1:1797832968533576:188395693:2:0", {}).get("applicant_uid")
+      == "2336377720", str(y6._pending_requests))
+
+# Y7: 登记表里原有无 uid 条目，后续事件到达 → 补全 ud
+y7 = Dummy()
+y7._register_pending(flag="slreq:1:1797832968533576:188395693:2:0", seq="1797832968533576",
+                     group_id="188395693", group_name="绿岛酒吧", uid="", nick="",
+                     comment="", source="check")
+y7._register_pending(flag="slreq:1:1797832968533576:188395693:2:0", seq="1797832968533576",
+                     group_id="188395693", group_name="绿岛酒吧", uid="2336377720", nick="没礼帽",
+                     comment="hi", source="event")
+_e7 = y7._pending_requests["slreq:1:1797832968533576:188395693:2:0"]
+check("Y7 后到事件补全 uid", _e7["applicant_uid"] == "2336377720" and _e7["applicant_nick"] == "没礼帽",
+      str(_e7))
+
+# Y8: 之前以「申请人未知」key 见过的请求，事件补全 QQ 后不重复通知（只补登记表 uid）
+y8 = Dummy()
+y8._get_qq_adapters = lambda: [("qq1", _t_adapter)]
+_y8_disp = []
+
+
+async def _y8_dispatch(adapter_name, adapter, r):
+    _y8_disp.append(r)
+    return True
+
+
+y8._dispatch_join_request = _y8_dispatch
+y8._seen_flags["188395693::1797832968533576"] = None   # 列表路径（uid 未知）曾标记已见
+asyncio.run(y8._handle_request_event(_y6_ev, _t_client))
+check("Y8 不重复分发", _y8_disp == [], str(_y8_disp))
+check("Y8 登记表补全 uid",
+      y8._pending_requests.get("slreq:1:1797832968533576:188395693:2:0", {}).get("applicant_uid")
+      == "2336377720", str(y8._pending_requests))
+check("Y8 新 key 也标记已见",
+      "188395693:2336377720:1797832968533576" in y8._seen_flags, str(list(y8._seen_flags)))
 
 print(f"\n{'='*46}\n通过 {PASS} 条" + (f"，失败 {len(FAIL)} 条: {FAIL}" if FAIL else "，全部绿 ✓"))
 sys.exit(1 if FAIL else 0)

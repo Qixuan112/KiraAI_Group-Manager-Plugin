@@ -468,8 +468,26 @@ class GroupManagerPlugin(BasePlugin):
 
     # ============ LLM提示注入 ============
 
+    def _ensure_request_hook(self, event) -> None:
+        """晚绑定 / 重连兜底：幂等地确认 request 钩子装在**当前** client 上。
+
+        KiraAI 的 QQ 适配器在 WS 重连后会新建 client 实例（QQAdapter: bot = _create_client()），
+        旧 client 上挂的回调随旧对象一起消失；ensure_hook 对已注册的 client 是 O(1) 短路。
+        """
+        if not self.enable_join_request:
+            return
+        try:
+            adapter = self.ctx.adapter_mgr.get_adapter(event.adapter.name)
+            if adapter is not None:
+                request_events.ensure_hook(adapter.get_client())
+        except Exception:
+            pass
+
     @on.llm_request(priority=Priority.MEDIUM)
     async def inject_tools_prompt(self, event: KiraMessageBatchEvent, req: LLMRequest, *_):
+        if (self.enable_join_request and event.adapter
+                and getattr(event.adapter, "platform", "") == "QQ"):
+            self._ensure_request_hook(event)
         if not event.is_group_message():
             # 主人私聊：有未决的群管决策时注入一份"待决策清单"（含 flag），
             # 让模型在主人说"都同意/都不行"时能直接调 group_handle_join_request 落库，
@@ -546,17 +564,12 @@ class GroupManagerPlugin(BasePlugin):
         核心适配器会把所有 notice 事件 publish（原始数据在 raw_message），
         非 poke 类型的消息链为空，会在主流程被丢弃，因此这里只做记录/欢迎，不干预策略。
         """
-        if not (self.enable_leave_notice or self.enable_welcome):
-            return
         if not event.adapter or getattr(event.adapter, "platform", "") != "QQ":
             return
-        if self.enable_join_request:
-            try:
-                _adapter = self.ctx.adapter_mgr.get_adapter(event.adapter.name)
-                if _adapter is not None:
-                    request_events.ensure_hook(_adapter.get_client())
-            except Exception:
-                pass
+        # 每条 QQ 消息都幂等确认一次 request 钩子（适配器重连/后加载时补装；已装则 O(1) 短路）
+        self._ensure_request_hook(event)
+        if not (self.enable_leave_notice or self.enable_welcome):
+            return
         if not getattr(event.message, "is_notice", False):
             return
         msg = getattr(event.message, "raw_message", None)
@@ -1916,6 +1929,12 @@ class GroupManagerPlugin(BasePlugin):
         key = self._request_key(r)
         if key in self._seen_flags:
             return
+        # 同一请求先前以「申请人未知」的 key（群::seq）记录过（旧版 SnowLuma 列表行）：
+        # 事件补全 QQ 后 key 变成 群:uid:seq，不应因此重复通知/重复建决策
+        if uid and f"{gid}::{req_id}" in self._seen_flags:
+            self._seen_flags[key] = None
+            self._save_seen_flags()
+            return
         if await self._dispatch_join_request(adapter_name, adapter, r):
             self._seen_flags[key] = None
             self._save_seen_flags()
@@ -2235,7 +2254,62 @@ class GroupManagerPlugin(BasePlugin):
                 "_inviter_uin": inviter,
                 "_inviter_nick": inviter_nick,
             })
+        if isinstance(data, list) and pending:
+            # 旧版 SnowLuma：列表行缺申请人 QQ 时，用被过滤收件箱接口补（能补上的话）
+            await self._fill_uids_from_ignored_notifies(client, pending)
         return pending, None
+
+    @staticmethod
+    async def _fill_uids_from_ignored_notifies(client, pending: list[dict]) -> None:
+        """用 ``get_group_ignored_notifies`` 补全缺失的申请人 QQ（旧版 SnowLuma ≤2.4.0 专用）。
+
+        旧版 SnowLuma（如 1.14.20）的 ``get_group_system_msg`` 对加群申请取
+        ``groupRequestActor``=invitor 字段（直申时为 0/空）且**不输出** target 字段，
+        列表行里申请人 QQ 就丢了。同一版本还提供 ``get_group_ignored_notifies``，
+        它把 targetUin 直接输出成 ``requester_uin``——可用来补「被过滤收件箱」里的申请。
+        失败静默（不影响主流程），按 flag / (群号, request_id) 匹配。
+        """
+        if not client or not any(not str(p.get("requester_uin") or "") for p in pending):
+            return
+        try:
+            resp = await asyncio.wait_for(
+                client.send_action("get_group_ignored_notifies", {}), timeout=6.0)
+        except Exception:
+            return
+        if not isinstance(resp, dict) or resp.get("status") != "ok":
+            return
+        rows = resp.get("data")
+        if not isinstance(rows, list):
+            return
+        by_flag: dict[str, dict] = {}
+        by_key: dict[tuple[str, str], dict] = {}
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            flag = str(r.get("flag") or "")
+            if flag:
+                by_flag[flag] = r
+            gid = str(r.get("group_id") or "")
+            rid = str(r.get("request_id") or "")
+            if gid and rid:
+                by_key[(gid, rid)] = r
+        for p in pending:
+            if str(p.get("requester_uin") or ""):
+                continue
+            r = by_flag.get(str(p.get("flag") or "")) or by_key.get(
+                (str(p.get("group_id") or ""), str(p.get("request_id") or "")))
+            if not r:
+                continue
+            uid = str(r.get("requester_uin") or "")
+            if uid in ("0", "None"):
+                uid = ""
+            if not uid:
+                continue
+            p["requester_uin"] = uid
+            if not p.get("requester_nick"):
+                p["requester_nick"] = str(r.get("requester_nick") or "")
+            if not p.get("message"):
+                p["message"] = str(r.get("message") or "")
 
     @staticmethod
     def _request_key(r: dict) -> str:
@@ -2284,10 +2358,11 @@ class GroupManagerPlugin(BasePlugin):
         inviter_safe = str(inviter_nick)[:50]
         comment_safe = comment[:200]
         title = "[系统事件：加群申请]"
-        action_line = (
-            f"用户 {uin} 申请加入本群"
-            f"{f'（群名：{group_name}）' if group_name else ''}。"
-        )
+        gname_part = f"（群名：{group_name}）" if group_name else ""
+        if uin == "?":
+            action_line = f"有一位申请人（协议端未返回 QQ 号）申请加入本群{gname_part}。"
+        else:
+            action_line = f"用户 {uin} 申请加入本群{gname_part}。"
         inviter_line = ""
         if inviter and inviter != uin:
             inviter_line = (
@@ -2546,13 +2621,24 @@ class GroupManagerPlugin(BasePlugin):
                     f"\n  邀请人：{v['inviter_nick'] or '昵称未知'}({v['inviter_uid']})")
             src_line = "" if v["source"] == "live" else "\n  来源：本地记录（协议端列表未返回该条）"
             gname_part = f"（{v['group_name']}）" if v["group_name"] else ""
+            if v["uid"]:
+                who_line = (f"申请人：{v['nick']}({v['uid']})" if v["nick"]
+                            else f"申请人：{v['uid']}")
+            elif v["nick"]:
+                who_line = f"申请人：{v['nick']}（QQ 未知）"
+            else:
+                who_line = "申请人：QQ 未知（协议端未返回）"
             lines.append(
                 f"- [加群申请] 群{v['group_id']}{gname_part} | "
-                f"申请人：{v['nick']}({v['uid'] or '?'})"
+                f"{who_line}"
                 f"{inviter_line}\n"
                 f"  验证消息：{comment}\n"
                 f"  request_flag={v['flag']}（sub_type=add）{src_line}"
             )
+        if any(not v["uid"] for v in views[:CHECK_LIST_MAX]):
+            lines.append(
+                "说明：有申请的申请人 QQ 为空——旧版 SnowLuma（≤2.4.0）的 get_group_system_msg "
+                "不返回申请人 QQ（接口已知限制），不是申请人资料为空；仍可用 request_flag 审批。")
         if len(views) > CHECK_LIST_MAX:
             lines.append(f"... 还有 {len(views) - CHECK_LIST_MAX} 条未列出（可用 group_id 缩小范围）")
         lines.append(
