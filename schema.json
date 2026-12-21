@@ -128,7 +128,7 @@
         "type": "switch",
         "name": "启用加群申请处理",
         "default": false,
-        "hint": "审批别人申请进群（含群成员邀请他人入群）；不处理邀请 bot 自己入群（交给 QQ增强2）。依赖 NapCat 的 get_group_system_msg，Bot 需为群管理员"
+        "hint": "审批别人申请进群（含群成员邀请他人入群）；不处理邀请 bot 自己入群（交给 QQ增强2）。支持 NapCat / LLOneBot / SnowLuma（兼容旧版 SnowLuma ≤2.4.0 的 eventType 映射差异），Bot 需为群管理员"
       },
       "join_poll_interval": {
         "type": "integer",

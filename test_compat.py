@@ -45,8 +45,12 @@ class FakePlatform:
 
 
 class FakeEvent:
-    session = type("S", (), {"session_id": "12345"})()
+    session = type("S", (), {"session_id": "123"})()
     adapter = FakePlatform()
+    messages = []
+
+    def is_group_message(self):
+        return True
 
 
 def extract_assignment(name):
@@ -64,23 +68,56 @@ class Dummy:
     enable_essence = True
     enable_join_request = True
     enable_notice = True
+    enable_kick = True
+    enable_whole_ban = True
+    show_title_in_query = True
 
     # 真实函数注入（真源码签名引用 KiraMessageBatchEvent，仅注解 —— def 时求值，需先备好桩）
     ns = {"KiraMessageBatchEvent": object}
     import asyncio as _asyncio_mod
     import json as _json_mod
+    import os as _os_mod
+    import time as _time_mod2
     ns["asyncio"] = _asyncio_mod
     ns["json"] = _json_mod
+    ns["os"] = _os_mod
+    ns["time"] = _time_mod2
+    from pathlib import Path as _PathMod
+    ns["Path"] = _PathMod
     ns["logger"] = type("L", (), {"info": staticmethod(lambda *a, **k: None),
                                   "warning": staticmethod(lambda *a, **k: None),
+                                  "error": staticmethod(lambda *a, **k: None),
                                   "debug": staticmethod(lambda *a, **k: None)})()
+    class _REStub:
+        def __init__(self):
+            self.hooks = []
+
+        def ensure_hook(self, client):
+            self.hooks.append(client)
+            return "native"
+
+    ns["request_events"] = _REStub()
     ns["_UNKNOWN_ACTION_RE"] = __import__("re").compile(
         r"unknown|不支持|not.?support|invalid action|未实现|不存在|no such", __import__("re").I)
     for fname in ("_fetch_pending_requests", "check_join_requests",
-                  "list_essence", "_request_key", "_parse_essence_item",
-                  "_flag_sequence", "_snowluma_sub_type",
+                  "list_essence", "get_member_list", "get_member_info", "get_notice",
+                  "kick_user", "whole_ban",
+                  "_request_key", "_parse_essence_item",
+                  "_flag_sequence", "_snowluma_sub_type", "_classify_row",
+                  "_flag_group_id",
                   "_flag_event_type", "_classify_group_event",
+                  "_error_text", "_as_bool", "_as_int", "_adapter_self_id", "_get_qq_client", "_session_peer", "_is_master_dm",
+                  "_join_key", "_next_decision_id", "_register_pending", "_find_pending", "_pending_candidates_by_uid",
+                  "_resolve_current_flag", "_mark_pending", "_decision_item",
+                  "_retarget_decision_item", "_open_decision_for_group",
+                  "_create_or_merge_decision", "_prompt_for_decisions",
+                  "_approve_flag", "_find_newer_flag", "_close_decision_item",
+                  "_resolve_decision", "_list_decisions",
+                  "_safe_ts", "_normalize_ts", "_data_path", "_join_state_path", "_load_join_state", "_save_join_state",
+                  "_prune_join_state",
                   "_dispatch_join_request", "_handle_request_event",
+                  "handle_join_request", "ask_master",
+                  "_operator_of",
                   "_segments_to_text", "_web_msg_content_to_text",
                   "_fetch_msg_text", "delete_notice", "_load_seen_flags"):
         code = extract_func(fname)
@@ -88,21 +125,71 @@ class Dummy:
                      "<extracted>", "exec"), ns)
     exec(extract_assignment("_SEGMENT_PLACEHOLDERS"), ns)
     exec(extract_assignment("JOIN_MODE_RULES"), ns)
+    exec(extract_assignment("PENDING_JOIN_TTL_SECONDS"), ns)
+    exec(extract_assignment("PENDING_DONE_TTL_SECONDS"), ns)
+    exec(extract_assignment("MAX_PENDING_JOIN"), ns)
+    exec(extract_assignment("DECISION_TTL_SECONDS"), ns)
+    exec(extract_assignment("MAX_DECISIONS"), ns)
+    exec(extract_assignment("PROMPT_MAX_DECISIONS"), ns)
+    exec(extract_assignment("PROMPT_MAX_ITEMS"), ns)
+    exec(extract_assignment("CHECK_LIST_MAX"), ns)
+    exec(extract_assignment("RESOLVE_BATCH_MAX"), ns)
     _fetch_pending_requests = ns["_fetch_pending_requests"]
     check_join_requests = ns["check_join_requests"]
     list_essence = ns["list_essence"]
+    get_member_list = ns["get_member_list"]
+    get_member_info = ns["get_member_info"]
+    get_notice = ns["get_notice"]
+    kick_user = ns["kick_user"]
+    whole_ban = ns["whole_ban"]
     _request_key = staticmethod(ns["_request_key"])
     _flag_sequence = staticmethod(ns["_flag_sequence"])
     _snowluma_sub_type = staticmethod(ns["_snowluma_sub_type"])
+    _classify_row = staticmethod(ns["_classify_row"])
+    _flag_group_id = staticmethod(ns["_flag_group_id"])
     _classify_group_event = staticmethod(ns["_classify_group_event"])
     _flag_event_type = staticmethod(ns["_flag_event_type"])
+    _error_text = staticmethod(ns["_error_text"])
+    _as_bool = staticmethod(ns["_as_bool"])
+    _as_int = staticmethod(ns["_as_int"])
+    _adapter_self_id = staticmethod(ns["_adapter_self_id"])
+    _get_qq_client_raw = ns["_get_qq_client"]
+    _session_peer = staticmethod(ns["_session_peer"])
+    _join_key = staticmethod(ns["_join_key"])
+    _decision_item = staticmethod(ns["_decision_item"])
+    _register_pending = ns["_register_pending"]
+    _find_pending = ns["_find_pending"]
+    _pending_candidates_by_uid = ns["_pending_candidates_by_uid"]
+    _next_decision_id = ns["_next_decision_id"]
+    _resolve_current_flag = ns["_resolve_current_flag"]
+    _mark_pending = ns["_mark_pending"]
+    _retarget_decision_item = ns["_retarget_decision_item"]
+    _open_decision_for_group = ns["_open_decision_for_group"]
+    _create_or_merge_decision = ns["_create_or_merge_decision"]
+    _prompt_for_decisions = ns["_prompt_for_decisions"]
+    _approve_flag = ns["_approve_flag"]
+    _find_newer_flag = ns["_find_newer_flag"]
+    _close_decision_item = ns["_close_decision_item"]
+    _resolve_decision = ns["_resolve_decision"]
+    _list_decisions = ns["_list_decisions"]
+    _safe_ts = staticmethod(ns["_safe_ts"])
+    _normalize_ts = staticmethod(ns["_normalize_ts"])
+    _data_path = ns["_data_path"]
+    _join_state_path = ns["_join_state_path"]
+    _load_join_state = ns["_load_join_state"]
+    _save_join_state = ns["_save_join_state"]
+    _prune_join_state = ns["_prune_join_state"]
+    _is_master_dm = ns["_is_master_dm"]
     _dispatch_join_request = ns["_dispatch_join_request"]
     _handle_request_event = ns["_handle_request_event"]
+    handle_join_request = ns["handle_join_request"]
+    ask_master = ns["ask_master"]
     _parse_essence_item = ns["_parse_essence_item"]
     _web_msg_content_to_text = staticmethod(ns["_web_msg_content_to_text"])
     _fetch_msg_text = staticmethod(ns["_fetch_msg_text"])
     delete_notice = ns["delete_notice"]
     _load_seen_flags = ns["_load_seen_flags"]
+    _operator_of = staticmethod(ns["_operator_of"])
     _SEGMENT_PLACEHOLDERS = ns["_SEGMENT_PLACEHOLDERS"]
 
     def __init__(self):
@@ -113,19 +200,41 @@ class Dummy:
         self.saved = 0
         self.logged = []
         self.action_calls = []
+        self.approve_flags = []
+        self.approve_behavior = []
+        self.adapter_used = []
+        self.action_params = []
         self.essence_data = []
+        self.member_list_data = []
+        self.notice_data = []
         # get_msg 反查用的 client（None = 不可用，list_essence 应跳过反查）
         self.msg_client = None
         # 删公告行为表：action → None(成功) 或 错误消息；缺省按「未知 action」处理
         self.notice_behavior = {}
+        # v1.4.0：本地待处理登记表 / 决策记录
+        self._pending_requests = {}
+        self._decisions = {}
+        self._decision_seq = 0
+        self._legacy_snowluma_adapters = set()
+        self.master_qq = "769690776"
+        self._state_saves = 0
+        self._tmpdir = __import__("tempfile").mkdtemp(prefix="gm_join_state_")
+        _tmpdir = self._tmpdir
         # ctx 桩：check_join_requests 走 ctx.adapter_mgr.get_adapter(event.adapter.name)
         adapter = FakeAdapter({"status": "ok", "retcode": 0, "data": [
             {"request_id": 2001, "group_id": 123, "requester_uin": 999,
              "requester_nick": "小红", "message": "拉我", "checked": False,
              "flag": "slreq:1:2001:123:1:0"},
         ]})
-        self.ctx = type("Ctx", (), {"adapter_mgr": type(
-            "M", (), {"get_adapter": staticmethod(lambda name: adapter)})()})()
+        self._default_adapter = adapter
+        self.adapter_holder = {"adapter": adapter}
+        _holder = self.adapter_holder
+        self.ctx = type("Ctx", (), {
+            "adapter_mgr": type("M", (), {
+                "get_adapter": staticmethod(lambda name: _holder["adapter"])})(),
+            "get_plugin_data_dir": staticmethod(
+                lambda: __import__("pathlib").Path(_tmpdir)),
+        })()
 
     def _get_qq_client(self, event):
         return self.msg_client
@@ -150,10 +259,26 @@ class Dummy:
     def _format_time(self, ts):
         return str(ts)
 
-    async def _call_group_action(self, event, action, params, op_name, target="", need_group=True):
+    async def _call_group_action(self, event, action, params, op_name, target="", need_group=True,
+                                 adapter_name=""):
         self.action_calls.append(action)
+        self.action_params.append(dict(params or {}))
+        if adapter_name:
+            self.adapter_used.append(adapter_name)
+        if action == "set_group_add_request":
+            self.approve_flags.append(params.get("flag"))
+            resp = self.approve_behavior.pop(0) if self.approve_behavior else None
+            if isinstance(resp, str):
+                return None, f"❌ {op_name}失败: {resp}", "op"
+            if isinstance(resp, dict) and resp.get("err"):
+                return None, f"❌ {op_name}失败: {resp['err']}", "op"
+            return {}, None, "op"
         if action == "get_essence_msg_list":
             return self.essence_data, None, "op"
+        if action == "get_group_member_list":
+            return self.member_list_data, None, "op"
+        if action == "_get_group_notice":
+            return self.notice_data, None, "op"
         if action in ("_del_group_notice", "_delete_group_notice"):
             # 缺省模拟 LLOneBot：不认识 _del_group_notice
             err = self.notice_behavior.get(action, f"Unknown action '{action}'")
@@ -169,6 +294,9 @@ class _Shim:
     _SEGMENT_PLACEHOLDERS = Dummy._SEGMENT_PLACEHOLDERS
     _segments_to_text = classmethod(Dummy.ns["_segments_to_text"])
     _flag_event_type = staticmethod(Dummy.ns["_flag_event_type"])
+    _classify_row = staticmethod(Dummy.ns["_classify_row"])
+    _snowluma_sub_type = staticmethod(Dummy.ns["_snowluma_sub_type"])
+    _flag_sequence = staticmethod(Dummy.ns["_flag_sequence"])
 
 
 Dummy.ns["GroupManagerPlugin"] = _Shim
@@ -245,19 +373,38 @@ check("A6 invited_requests 被忽略（群管不处理自邀）",
       "1102" not in by_id, str(by_id))
 check("A6 只保留加群申请", len(by_id) == 1, str(by_id))
 
-# A7: SnowLuma 邀请（requester==invitor）→ invite
+# A7: SnowLuma eventType=2 语义（新旧版相反，2026-12-21 线上实锤）
 snow2 = {"status": "ok", "data": [
+    # 旧版 SnowLuma（≤2.4.0）：真加群申请被二次映射成 eventType=2（无 target 字段）
     {"request_id": 2101, "group_id": 456, "requester_uin": 12345,
-     "requester_nick": "邀请人", "invitor_uin": 12345, "invitor_nick": "邀请人",
+     "requester_nick": "申请人", "invitor_uin": 0, "invitor_nick": "",
      "message": "", "checked": False, "flag": "slreq:1:2101:456:2:0"},
+    # 旧版 SnowLuma 的"邀请 bot 自己"：eventType=10
+    {"request_id": 2103, "group_id": 456, "requester_uin": 12345,
+     "requester_nick": "邀请人", "invitor_uin": 12345, "invitor_nick": "邀请人",
+     "message": "", "checked": False, "flag": "slreq:1:2103:456:10:0"},
+    # 新版 SnowLuma（≥2.4.1）：eventType=2 + target_uin=self → 邀请 bot 自己
+    {"request_id": 2104, "group_id": 456, "requester_uin": 12345, "requester_nick": "邀请人",
+     "target_uin": 999, "target_nick": "bot", "invitor_uin": 12345, "invitor_nick": "邀请人",
+     "message": "", "checked": False, "flag": "slreq:1:2104:456:2:0"},
+    # 新版 SnowLuma：eventType=2 + target_uin=其他人 → 仍按加群申请（申请人=target）
+    {"request_id": 2105, "group_id": 456, "requester_uin": 12345, "requester_nick": "邀请人",
+     "target_uin": 888, "target_nick": "小白", "invitor_uin": 12345, "invitor_nick": "邀请人",
+     "message": "", "checked": False, "flag": "slreq:1:2105:456:2:0"},
+    # 新版 SnowLuma：普通加群 eventType=1
     {"request_id": 2102, "group_id": 123, "requester_uin": 2386319623,
      "requester_nick": "拾雨", "invitor_uin": 0, "invitor_nick": "",
      "message": "hi", "checked": False, "flag": "slreq:1:2102:123:1:0"},
 ]}
-pending, err = asyncio.run(d._fetch_pending_requests(FakeAdapter(snow2)))
+pending, err = asyncio.run(d._fetch_pending_requests(FakeAdapter(snow2), self_id="999"))
 by_id = {str(p["request_id"]): p for p in (pending or [])}
-check("A7 SnowLuma eventType=2 自邀被忽略", "2101" not in by_id, str(by_id))
-check("A7 SnowLuma add 保留", by_id.get("2102", {}).get("_sub_type") == "add")
+check("A7 旧 SnowLuma eventType=2（无 target）→ 按加群申请保留（本次修复核心）",
+      "2101" in by_id, str(by_id))
+check("A7 旧 SnowLuma eventType=10 自邀 → 忽略", "2103" not in by_id, str(by_id))
+check("A7 新 SnowLuma eventType=2 + target=self → 自邀忽略", "2104" not in by_id, str(by_id))
+check("A7 新 SnowLuma eventType=2 + target=他人 → 保留且申请人=target",
+      by_id.get("2105", {}).get("requester_uin") == "888", str(by_id))
+check("A7 新 SnowLuma add 保留", by_id.get("2102", {}).get("_sub_type") == "add")
 
 print("== B. check_join_requests 工具（flag 展示）==")
 ev = FakeEvent()
@@ -553,6 +700,772 @@ _ev2 = {
 asyncio.run(d._handle_request_event(_ev2, _client22))
 check("H16 自邀不触发通知", len(_dispatch_calls) == 0, str(_dispatch_calls))
 check("H16 自邀静默记 seen", len(d._seen_flags) == _seen_before + 1)
+
+print("== I. v1.4.0：登记表 / check 合并 / 决策 / 失效换新 / 错误透出 ==")
+
+# I1: _error_text 三端错误字段（SnowLuma 失败响应只有 wording）
+check("I1 SnowLuma wording+retcode",
+      d._error_text({"status": "failed", "retcode": 1200, "data": None,
+                     "wording": "group request not found"})
+      == "group request not found（retcode=1200）")
+check("I1 NapCat message",
+      d._error_text({"status": "failed", "retcode": 0, "message": "boom"}) == "boom")
+check("I1 空响应兜底", d._error_text({}) == "未知错误")
+
+# I2: 登记表 + 同一人重新提交 → 旧条 superseded
+di = Dummy()
+di._register_pending(flag="slreq:1:100:188395693:2:0", seq="100", group_id="188395693",
+                     group_name="绿岛酒吧", uid="2336377720", nick="没礼帽",
+                     comment="", source="event")
+e2 = di._register_pending(flag="slreq:1:200:188395693:2:0", seq="200", group_id="188395693",
+                          group_name="绿岛酒吧", uid="2336377720", nick="没礼帽",
+                          comment="再来", source="event")
+check("I2 新申请入库", e2["status"] == "pending")
+check("I2 旧申请标 superseded",
+      di._pending_requests["slreq:1:100:188395693:2:0"]["status"] == "superseded")
+check("I2 superseded_by 指向新 flag",
+      di._pending_requests["slreq:1:100:188395693:2:0"]["superseded_by"]
+      == "slreq:1:200:188395693:2:0")
+check("I2 最新 flag 解析",
+      di._resolve_current_flag(di._pending_requests["slreq:1:100:188395693:2:0"])
+      == "slreq:1:200:188395693:2:0")
+check("I2 _find_pending(uid) 取最新",
+      di._find_pending(uid="2336377720")["flag"] == "slreq:1:200:188395693:2:0")
+
+# I3: 旧 SnowLuma 行（requester=0）+ 本地登记 → check 能列出真实申请人
+di3 = Dummy()
+di3.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": [
+    {"group_id": 123, "group_name": "G", "request_id": 100, "requester_uin": 0,
+     "requester_nick": "", "invitor_uin": 0, "invitor_nick": "", "message": "",
+     "checked": False, "flag": "slreq:1:100:123:2:0"},
+]})
+di3._register_pending(flag="slreq:1:100:123:2:0", seq="100", group_id="123", group_name="G",
+                      uid="2336377720", nick="没礼帽", comment="hi", source="event")
+out = asyncio.run(di3.check_join_requests(FakeEvent()))
+check("I3 旧 SnowLuma 行不再为空", "待处理加群申请" in out, out)
+check("I3 用本地登记的申请人补全", "没礼帽(2336377720)" in out, out)
+check("I3 带 flag", "slreq:1:100:123:2:0" in out, out)
+
+# I4: 列表为空但登记表还有 pending → 仍列出并标来源
+di4 = Dummy()
+di4.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": []})
+di4._register_pending(flag="slreq:1:300:123:2:0", seq="300", group_id="123", group_name="G",
+                      uid="2382937436", nick="纯白配色", comment="c7姐姐", source="event")
+out = asyncio.run(di4.check_join_requests(FakeEvent()))
+check("I4 列表为空仍列出本地记录", "纯白配色(2382937436)" in out, out)
+check("I4 标注来源=本地记录", "来源：本地记录" in out, out)
+
+# I5: 列表与登记表都空 → 明确提示不要推断过期
+di5 = Dummy()
+di5.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": []})
+out = asyncio.run(di5.check_join_requests(FakeEvent()))
+check("I5 空列表文案提醒不要误判过期", "不等于一定没有申请" in out, out)
+
+# I6: ask_master 生成决策并绑定申请
+di6 = Dummy()
+di6._register_pending(flag="slreq:1:3511:123:2:0", seq="3511", group_id="123", group_name="G",
+                      uid="2336377720", nick="没礼帽", comment="", source="event")
+di6._register_pending(flag="slreq:1:3800:123:2:0", seq="3800", group_id="123", group_name="G",
+                      uid="2382937436", nick="纯白配色", comment="让我进去", source="event")
+out = asyncio.run(di6.ask_master(FakeEvent(), "两个加群申请，批还是拒？"))
+check("I6 ask_master 返回决策号", "决策 D1" in out, out)
+dec = di6._decisions.get("D1")
+check("I6 决策含 2 条", dec is not None and len(dec.get("items") or []) == 2, str(dec))
+check("I6 决策条目带 flag",
+      bool(dec) and any(it.get("flag") == "slreq:1:3511:123:2:0" for it in dec["items"]))
+prompt = di6._prompt_for_decisions()
+check("I6 DM 提示含决策号与 flag",
+      "D1" in prompt and "slreq:1:3511:123:2:0" in prompt, prompt)
+check("I6 DM 提示给出 handle(decision_id) 指引",
+      'group_handle_join_request(decision_id="<编号>"' in prompt, prompt)
+
+# I7: 同一人重新提交 → 决策里的旧 flag 自动换成新 flag
+di6._register_pending(flag="slreq:1:3853:123:2:0", seq="3853", group_id="123", group_name="G",
+                      uid="2382937436", nick="纯白配色", comment="重来", source="event")
+flags = [it.get("flag") for it in di6._decisions["D1"]["items"]]
+check("I7 决策 item 换成最新 flag",
+      "slreq:1:3853:123:2:0" in flags and "slreq:1:3800:123:2:0" not in flags, str(flags))
+_it2 = [it for it in di6._decisions["D1"]["items"] if it["uid"] == "2382937436"][0]
+check("I7 决策 item 同步新验证消息", _it2["comment"] == "重来", _it2["comment"])
+
+# I8: 主人说「都同意」→ group_handle_join_request(decision_id=...) 逐条通过
+out = asyncio.run(di6.handle_join_request(FakeEvent(), decision_id="D1", approve=True))
+check("I8 decision_id 两条都成功", out.count("✅") == 2, out)
+check("I8 审批调用两次", len(di6.approve_flags) == 2, str(di6.approve_flags))
+check("I8 使用了最新 flag", "slreq:1:3853:123:2:0" in di6.approve_flags, str(di6.approve_flags))
+check("I8 决策关闭", di6._decisions["D1"]["status"] == "done")
+check("I8 登记表标 handled",
+      di6._pending_requests["slreq:1:3853:123:2:0"]["status"] == "handled")
+
+# I9: 审批失败自动换新 flag 重试（登记表不知道新 flag，靠实时列表找到）
+di9 = Dummy()
+di9._register_pending(flag="slreq:1:3511:123:2:0", seq="3511", group_id="123", group_name="G",
+                      uid="2336377720", nick="没礼帽", comment="", source="event")
+di9.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": [
+    {"group_id": 123, "group_name": "G", "request_id": 4000, "requester_uin": 2336377720,
+     "requester_nick": "没礼帽", "message": "重来", "checked": False,
+     "flag": "slreq:1:4000:123:2:0"},
+]})
+di9.approve_behavior = ["group request sequence 3511 not found", None]
+out = asyncio.run(di9.handle_join_request(FakeEvent(), flag="slreq:1:3511:123:2:0", approve=True))
+check("I9 失败后换新 flag 重试成功", out.startswith("✅") and "自动改用最新 flag" in out, out)
+check("I9 调用两次且第二次是新 flag",
+      di9.approve_flags == ["slreq:1:3511:123:2:0", "slreq:1:4000:123:2:0"],
+      str(di9.approve_flags))
+
+# I10: 审批失败且没有新 flag → 错误带原因 + 失效提示（不再是一句未知错误）
+di10 = Dummy()
+di10._register_pending(flag="slreq:1:3511:123:2:0", seq="3511", group_id="123", group_name="G",
+                       uid="2336377720", nick="没礼帽", comment="", source="event")
+di10.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": []})
+di10.approve_behavior = ["group request not found"]
+out = asyncio.run(di10.handle_join_request(FakeEvent(), flag="slreq:1:3511:123:2:0", approve=True))
+check("I10 失败保留原始原因", "group request not found" in out, out)
+check("I10 附失效/已处理提示", "该申请可能已被处理" in out, out)
+
+# I11: handle_join_request(decision_id=...) 等价于 resolve
+di11 = Dummy()
+di11._register_pending(flag="slreq:1:3511:123:2:0", seq="3511", group_id="123", group_name="G",
+                       uid="2336377720", nick="没礼帽", comment="", source="event")
+di11._create_or_merge_decision(group_id="123", group_name="G",
+                               items=[di11._decision_item(di11._pending_requests["slreq:1:3511:123:2:0"])])
+out = asyncio.run(di11.handle_join_request(FakeEvent(), decision_id="D1", approve=False))
+check("I11 decision_id 路径可拒绝", "已拒绝" in out and di11.approve_flags == ["slreq:1:3511:123:2:0"], out)
+
+# I12: 主人私聊识别 / session peer 兼容
+dm_ev = type("E", (), {
+    "session": type("S", (), {"session_type": "dm", "peer_id": "769690776"})()})()
+check("I12 主人私聊识别", d._is_master_dm(dm_ev) is True)
+check("I12 非主人私聊不算",
+      d._is_master_dm(type("E", (), {"session": type("S", (), {
+          "session_type": "dm", "peer_id": "111"})()})()) is False)
+check("I12 旧 session_id 回退", d._session_peer(FakeEvent()) == "123")
+check("I12 新 peer_id 优先",
+      d._session_peer(type("E", (), {"session": type("S", (), {
+          "session_type": "gm", "peer_id": "999"})()})()) == "999")
+
+# I13: check_join_requests 附带待决策段（合并进老工具，不再单设工具）
+di13 = Dummy()
+di13.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": []})
+di13._register_pending(flag="slreq:1:3511:123:2:0", seq="3511", group_id="123", group_name="G",
+                       uid="2336377720", nick="没礼帽", comment="", source="event")
+di13._create_or_merge_decision(group_id="123", group_name="G",
+                               items=[di13._decision_item(di13._pending_requests["slreq:1:3511:123:2:0"])])
+out = asyncio.run(di13.check_join_requests(FakeEvent()))
+check("I13 空列表仍附待决策段",
+      "待主人回复的决策" in out and "D1" in out and "slreq:1:3511:123:2:0" in out, out)
+check("I13 附带 handle(decision_id) 指引",
+      'group_handle_join_request(decision_id="D1"' in out, out)
+out2 = asyncio.run(di13.check_join_requests(FakeEvent(), show_decisions=False))
+check("I13 show_decisions=False 不显示决策段", "待主人回复的决策" not in out2, out2)
+
+# I13b: 私聊决策注入用 chat_env（会被框架挪到最新 user 消息，不破坏 system 前缀缓存）
+check("I13b 私聊决策块用 chat_env 且不再用自定义名字",
+      'name="chat_env"' in SRC and "group_manager_decisions" not in SRC)
+check("I13b 决策块/成员块都显式 render_template=False",
+      SRC.count("render_template=False") >= 2, str(SRC.count("render_template=False")))
+check("I13b 决策块 persist=False", 'persist=False' in SRC)
+
+# I13c: 群成员变动注入不再改写框架 chat_env 模板（Jinja StrictUndefined 风险）
+check("I13c 不再直接改 chat_env 模板内容", "p.content += text" not in SRC)
+check("I13c 群变动块独立成 chat_env 且 render_template=False",
+      'content=text,\n                name="chat_env"' in SRC
+      and "render_template=False" in SRC)
+
+# I13d: decision_id 给错时不静默回退到最近决策
+di13d = Dummy()
+di13d._register_pending(flag="slreq:1:77:123:2:0", seq="77", group_id="123", group_name="G",
+                        uid="222", nick="乙", comment="", source="event")
+di13d._create_or_merge_decision(group_id="123", group_name="G",
+                                items=[di13d._decision_item(di13d._pending_requests["slreq:1:77:123:2:0"])])
+out = asyncio.run(di13d.handle_join_request(FakeEvent(), decision_id="D999", approve=True))
+check("I13d 错误 decision_id 报错且不审批",
+      out.startswith("❌") and di13d.approve_flags == [], out)
+
+# I14: ask_master 返回里指引 handle(decision_id=...)
+di14 = Dummy()
+di14._register_pending(flag="slreq:1:1:123:2:0", seq="1", group_id="123", group_name="G",
+                       uid="111", nick="甲", comment="", source="event")
+out = asyncio.run(di14.ask_master(FakeEvent(), "问一下"))
+check("I14 ask_master 返回指引 handle(decision_id)",
+      'group_handle_join_request(decision_id="D1"' in out, out)
+
+print("== J. 边界 / 持久化 / 多群 ==")
+
+from pathlib import Path as _Path
+
+
+def _ctx_with_dir(dummy, path):
+    return type("Ctx", (), {
+        "adapter_mgr": dummy.ctx.adapter_mgr,
+        "get_plugin_data_dir": staticmethod(lambda: _Path(path)),
+    })()
+
+
+# J1: check_join_requests 按群过滤待决策段
+j1 = Dummy()
+j1.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": []})
+j1._register_pending(flag="slreq:1:1:123:2:0", seq="1", group_id="123", group_name="G1",
+                     uid="111", nick="甲", comment="", source="event")
+j1._register_pending(flag="slreq:1:2:456:2:0", seq="2", group_id="456", group_name="G2",
+                     uid="222", nick="乙", comment="", source="event")
+j1._create_or_merge_decision(group_id="123", group_name="G1",
+                             items=[j1._decision_item(j1._pending_requests["slreq:1:1:123:2:0"])])
+j1._create_or_merge_decision(group_id="456", group_name="G2",
+                             items=[j1._decision_item(j1._pending_requests["slreq:1:2:456:2:0"])])
+out = asyncio.run(j1.check_join_requests(FakeEvent()))
+check("J1 群查询只显示本群决策", "D1" in out and "D2" not in out, out)
+out_dm_shape = asyncio.run(j1.check_join_requests(FakeEvent(), group_id="456"))
+check("J1 指定群只显示该群决策", "D2" in out_dm_shape and "D1" not in out_dm_shape, out_dm_shape)
+out_all = asyncio.run(j1.check_join_requests(FakeEvent(), group_id="0"))
+check("J1 列表本身按群过滤（0 无匹配为空）", "当前没有待处理的加群申请" in out_all, out_all)
+
+# J2: 持久化往返（保存 → 新实例加载）
+_rt = tempfile.mkdtemp(prefix="gm_rt_")
+ja = Dummy(); ja.ctx = _ctx_with_dir(ja, _rt)
+ja._register_pending(flag="slreq:1:11:123:2:0", seq="11", group_id="123", group_name="G",
+                     uid="333", nick="丙", comment="hi", source="event")
+ja._create_or_merge_decision(group_id="123", group_name="G",
+                             items=[ja._decision_item(ja._pending_requests["slreq:1:11:123:2:0"])])
+ja._save_join_state()
+jb = Dummy(); jb.ctx = _ctx_with_dir(jb, _rt)
+jb._load_join_state()
+check("J2 登记表持久化恢复", "slreq:1:11:123:2:0" in jb._pending_requests, str(jb._pending_requests))
+check("J2 决策持久化恢复", "D1" in jb._decisions and jb._decisions["D1"]["items"][0]["uid"] == "333")
+check("J2 决策序号恢复", jb._decision_seq == 1)
+
+# J3: 损坏的状态文件不阻塞启动
+_bad = tempfile.mkdtemp(prefix="gm_bad_")
+(_Path(_bad) / "pending_join_requests.json").write_text("{坏掉", encoding="utf-8")
+(_Path(_bad) / "join_decisions.json").write_text("{坏掉", encoding="utf-8")
+jc = Dummy(); jc.ctx = _ctx_with_dir(jc, _bad)
+jc._load_join_state()
+check("J3 坏登记表兜底为空 dict", jc._pending_requests == {})
+check("J3 坏决策文件兜底为空", jc._decisions == {} and jc._decision_seq == 0)
+
+# J4: handle_join_request 只给 user_id 时找最新待处理
+j4 = Dummy()
+j4._register_pending(flag="slreq:1:21:123:2:0", seq="21", group_id="123", group_name="G",
+                     uid="444", nick="丁", comment="", source="event")
+out = asyncio.run(j4.handle_join_request(FakeEvent(), user_id="444", approve=True))
+check("J4 user_id 定位并审批", out.startswith("✅") and j4.approve_flags == ["slreq:1:21:123:2:0"],
+      out + str(j4.approve_flags))
+
+# J5: supersede 只作用于同群同申请人；不同群不受影响
+j5 = Dummy()
+j5._register_pending(flag="slreq:1:31:123:2:0", seq="31", group_id="123", group_name="G1",
+                     uid="555", nick="戊", comment="", source="event")
+j5._register_pending(flag="slreq:1:32:456:2:0", seq="32", group_id="456", group_name="G2",
+                     uid="555", nick="戊", comment="", source="event")
+j5._register_pending(flag="slreq:1:33:123:2:0", seq="33", group_id="123", group_name="G1",
+                     uid="555", nick="戊", comment="重来", source="event")
+st = {k: v["status"] for k, v in j5._pending_requests.items()}
+check("J5 同群同人旧条 superseded", st["slreq:1:31:123:2:0"] == "superseded", str(st))
+check("J5 另一群同人保持 pending", st["slreq:1:32:456:2:0"] == "pending", str(st))
+check("J5 新 flag pending", st["slreq:1:33:123:2:0"] == "pending", str(st))
+
+# J6: 没有 open 决策时 check 不附带决策段
+j6 = Dummy()
+j6.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": []})
+out = asyncio.run(j6.check_join_requests(FakeEvent()))
+check("J6 无决策不显示决策段", "待主人回复的决策" not in out, out)
+
+# J7: decision_id + user_id 不匹配时明确提示（不误批）
+j7 = Dummy()
+j7._register_pending(flag="slreq:1:41:123:2:0", seq="41", group_id="123", group_name="G",
+                     uid="666", nick="己", comment="", source="event")
+j7._create_or_merge_decision(group_id="123", group_name="G",
+                             items=[j7._decision_item(j7._pending_requests["slreq:1:41:123:2:0"])])
+out = asyncio.run(j7.handle_join_request(FakeEvent(), decision_id="D1", approve=True, user_id="999"))
+check("J7 user_id 不在决策里明确提示且不审批", "没有 QQ 999" in out and j7.approve_flags == [], out)
+
+# J8: 申请人 QQ 未知（旧版列表行）时，不同 flag 的申请不会被合并成一条
+j8 = Dummy()
+j8._register_pending(flag="slreq:1:51:123:2:0", seq="51", group_id="123", group_name="G",
+                     uid="", nick="", comment="", source="poll")
+j8._register_pending(flag="slreq:1:52:123:2:0", seq="52", group_id="123", group_name="G",
+                     uid="", nick="", comment="", source="poll")
+out = asyncio.run(j8.ask_master(FakeEvent(), "两个未知申请人的申请"))
+dec8 = j8._decisions.get("D1")
+check("J8 未知申请人按 flag 分开成 2 条",
+      dec8 is not None and len(dec8["items"]) == 2, str(dec8))
+
+# J9: 成员列表/成员信息对异形返回（非 dict 元素、非 str 字段、非 list）防御
+j9 = Dummy()
+j9.member_list_data = [None, "x", {"user_id": 1, "nickname": "甲"},
+                       {"user_id": 2, "nickname": 123}]
+out = asyncio.run(j9.get_member_list(FakeEvent(), keyword="甲"))
+check("J9 成员列表异形元素不崩且命中", "甲(1)" in out, out)
+j9.action_calls.clear()
+out = asyncio.run(j9.get_member_info(FakeEvent(), keyword="甲"))
+check("J9 成员信息关键词路径不崩", "get_group_member_info" in j9.action_calls, out)
+j9.member_list_data = {"not": "a list"}
+out = asyncio.run(j9.get_member_list(FakeEvent(), keyword="甲"))
+check("J9 成员列表非 list 返回不崩", "没有找到匹配" in out, out)
+out = asyncio.run(j9.get_member_info(FakeEvent(), keyword="甲"))
+check("J9 成员信息非 list 返回不崩", "没有找到匹配" in out, out)
+j9.member_list_data = [{"user_id": 1, "nickname": "甲"}]
+out = asyncio.run(j9.get_member_info(FakeEvent(), user_id="1"))
+check("J9 成员信息返回非 dict 不崩", isinstance(out, str), out)
+
+# J10: 合法 JSON 但字段坏（时间戳非数字 / 非 dict 条目 / seq 非数字）→ 加载不抛
+import json as _json_mod
+_bad2 = tempfile.mkdtemp(prefix="gm_bad2_")
+(_Path(_bad2) / "pending_join_requests.json").write_text(_json_mod.dumps({"requests": [
+    {"flag": "slreq:1:1:123:2:0", "last_seen": "abc", "status": "pending"},
+    "not-a-dict",
+    {"flag": "slreq:1:2:123:2:0", "last_seen": 1, "status": "pending"},
+]}), encoding="utf-8")
+(_Path(_bad2) / "join_decisions.json").write_text(_json_mod.dumps({"seq": "x", "decisions": [
+    {"id": "D1", "created_at": "bad", "status": "open", "items": []},
+]}), encoding="utf-8")
+jd = Dummy(); jd.ctx = _ctx_with_dir(jd, _bad2)
+try:
+    jd._load_join_state()
+    _ok = True
+except Exception as e:  # noqa: BLE001
+    _ok = False
+    print("   load error:", e)
+check("J10 字段损坏的状态文件加载不抛异常", _ok)
+check("J10 非 dict 条目被剔除", "not-a-dict" not in jd._pending_requests and len(jd._pending_requests) <= 2,
+      str(jd._pending_requests.keys()))
+check("J10 坏 seq 归零", jd._decision_seq == 0)
+
+# J11: ask_master 私聊发送失败时不落决策（避免留下主人没收到过的决策）
+j11 = Dummy()
+j11._register_pending(flag="slreq:1:61:123:2:0", seq="61", group_id="123", group_name="G",
+                      uid="777", nick="庚", comment="", source="event")
+j11.adapter_holder["adapter"] = FakeAdapter(
+    {"status": "failed", "retcode": 1, "wording": "blocked"})
+out = asyncio.run(j11.ask_master(FakeEvent(), "问一下"))
+check("J11 私聊失败返回错误", out.startswith("❌"), out)
+check("J11 私聊失败不创建决策", j11._decisions == {}, str(j11._decisions))
+
+# J12: 群公告对异形返回防御（message 非 dict / text 非 str / 元素非 dict）
+j12 = Dummy()
+j12.notice_data = [
+    {"message": "text-as-str", "publish_time": "x", "sender_id": 1, "notice_id": "n1"},
+    {"message": {"text": 123}, "publish_time": None, "sender_id": 2, "notice_id": "n2"},
+    None, "x",
+]
+try:
+    out = asyncio.run(j12.get_notice(FakeEvent(), 5))
+    _ok12 = True
+except Exception as e:  # noqa: BLE001
+    _ok12 = False
+    out = str(e)
+check("J12 群公告异形数据不崩", _ok12 and "123" in out, out)
+
+# J13: NapCat/LLOneBot 形状里 join_requests 非 list（int/str/dict）不崩
+for _bad_jr in (123, "x", {"a": 1}):
+    _p, _e = asyncio.run(d._fetch_pending_requests(
+        FakeAdapter({"status": "ok", "data": {"join_requests": _bad_jr}})))
+    check(f"J13 join_requests={type(_bad_jr).__name__} 不崩", _e is None and _p == [], f"{_e} {_p}")
+
+print("== K. 展示/批处理上限（token 与工具超时保护）==")
+
+# K1: 25 条申请 → 私聊提示词只列 20 条 + 余量提示
+k1 = Dummy()
+for i in range(25):
+    k1._register_pending(flag=f"slreq:1:{i}:123:2:0", seq=str(i), group_id="123",
+                         group_name="G", uid=str(1000 + i), nick=f"u{i}", comment="",
+                         source="event")
+k1._create_or_merge_decision(group_id="123", group_name="G", items=[
+    k1._decision_item(k1._pending_requests[f"slreq:1:{i}:123:2:0"]) for i in range(25)])
+prompt = k1._prompt_for_decisions()
+check("K1 提示词列出 20 条", prompt.count("request_flag=slreq:") == 20, str(prompt.count("request_flag=slreq:")))
+check("K1 提示词带余量提示", "还有 5 条" in prompt, prompt[-200:])
+
+# K2: 12 条 → 一次 resolve 只处理 10 条，余 2 条提示继续；第二次处理完并关闭决策
+k2 = Dummy()
+for i in range(12):
+    k2._register_pending(flag=f"slreq:1:{i}:123:2:0", seq=str(i), group_id="123",
+                         group_name="G", uid=str(2000 + i), nick=f"v{i}", comment="",
+                         source="event")
+k2._create_or_merge_decision(group_id="123", group_name="G", items=[
+    k2._decision_item(k2._pending_requests[f"slreq:1:{i}:123:2:0"]) for i in range(12)])
+out = asyncio.run(k2.handle_join_request(FakeEvent(), decision_id="D1", approve=True))
+check("K2 首次只处理 10 条", out.count("✅") == 10, out)
+check("K2 提示还有 2 条", "还有 2 条未处理" in out, out)
+check("K2 决策仍 open", k2._decisions["D1"]["status"] == "open")
+out2 = asyncio.run(k2.handle_join_request(FakeEvent(), decision_id="D1", approve=True))
+check("K2 第二次处理余下 2 条", out2.count("✅") == 2, out2)
+check("K2 决策已关闭", k2._decisions["D1"]["status"] == "done")
+
+# K3: 35 条待处理 → check 只列 30 条 + 余量提示
+k3 = Dummy()
+k3.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": []})
+for i in range(35):
+    k3._register_pending(flag=f"slreq:1:{i}:123:2:0", seq=str(i), group_id="123",
+                         group_name="G", uid=str(3000 + i), nick=f"w{i}", comment="",
+                         source="event")
+out = asyncio.run(k3.check_join_requests(FakeEvent()))
+check("K3 列表只列 30 条", out.count("request_flag=slreq:") == 30, str(out.count("request_flag=slreq:")))
+check("K3 带余量提示", "还有 5 条未列出" in out, out[-300:])
+
+print("== L. 布尔参数归一 / approve 必须显式 ==")
+
+# L1: 不给 approve → 拒绝执行（不给默认方向）
+l1 = Dummy()
+l1._register_pending(flag="slreq:1:71:123:2:0", seq="71", group_id="123", group_name="G",
+                     uid="888", nick="辛", comment="", source="event")
+out = asyncio.run(l1.handle_join_request(FakeEvent(), flag="slreq:1:71:123:2:0"))
+check("L1 缺 approve 不执行审批", out.startswith("❌") and l1.approve_flags == [], out)
+
+# L2: approve 传字符串 "false" → 按拒绝处理（不被当真值）
+l2 = Dummy()
+l2._register_pending(flag="slreq:1:72:123:2:0", seq="72", group_id="123", group_name="G",
+                     uid="889", nick="壬", comment="", source="event")
+out = asyncio.run(l2.handle_join_request(FakeEvent(), flag="slreq:1:72:123:2:0", approve="false"))
+check("L2 approve='false' 走拒绝", "已拒绝" in out, out)
+check("L2 拒绝调用发生", l2.approve_flags == ["slreq:1:72:123:2:0"], str(l2.approve_flags))
+
+# L3: show_decisions 传字符串 "false" → 不显示决策段
+l3 = Dummy()
+l3.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": []})
+l3._register_pending(flag="slreq:1:73:123:2:0", seq="73", group_id="123", group_name="G",
+                     uid="890", nick="癸", comment="", source="event")
+l3._create_or_merge_decision(group_id="123", group_name="G",
+                             items=[l3._decision_item(l3._pending_requests["slreq:1:73:123:2:0"])])
+out = asyncio.run(l3.check_join_requests(FakeEvent(), show_decisions="false"))
+check("L3 show_decisions='false' 不显示决策段", "待主人回复的决策" not in out, out)
+
+# L4: approve='true' → 通过
+l4 = Dummy()
+l4._register_pending(flag="slreq:1:74:123:2:0", seq="74", group_id="123", group_name="G",
+                     uid="891", nick="子", comment="", source="event")
+out = asyncio.run(l4.handle_join_request(FakeEvent(), flag="slreq:1:74:123:2:0", approve="true"))
+check("L4 approve='true' 走通过", "已通过" in out, out)
+
+print("== M. approve 空值 / 多群歧义 ==")
+
+# M1: approve=""（无法识别）→ 报错，不执行
+m1 = Dummy()
+m1._register_pending(flag="slreq:1:81:123:2:0", seq="81", group_id="123", group_name="G",
+                     uid="901", nick="甲", comment="", source="event")
+out = asyncio.run(m1.handle_join_request(FakeEvent(), flag="slreq:1:81:123:2:0", approve=""))
+check("M1 approve 空串不执行", out.startswith("❌") and m1.approve_flags == [], out)
+
+# M2: show_decisions=None → 默认 true（显示决策段）
+m2 = Dummy()
+m2.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": []})
+m2._register_pending(flag="slreq:1:82:123:2:0", seq="82", group_id="123", group_name="G",
+                     uid="902", nick="乙", comment="", source="event")
+m2._create_or_merge_decision(group_id="123", group_name="G",
+                             items=[m2._decision_item(m2._pending_requests["slreq:1:82:123:2:0"])])
+out = asyncio.run(m2.check_join_requests(FakeEvent(), show_decisions=None))
+check("M2 show_decisions=None 按默认显示", "待主人回复的决策" in out, out)
+
+# M3: 同一 QQ 在两个群都有待处理 → user_id 路径报歧义、不审批
+m3 = Dummy()
+m3._register_pending(flag="slreq:1:83:123:2:0", seq="83", group_id="123", group_name="G1",
+                     uid="903", nick="丙", comment="", source="event")
+m3._register_pending(flag="slreq:1:84:456:2:0", seq="84", group_id="456", group_name="G2",
+                     uid="903", nick="丙", comment="", source="event")
+out = asyncio.run(m3.handle_join_request(FakeEvent(), user_id="903", approve=True))
+check("M3 多群歧义明确报错", out.startswith("❌") and "多个群" in out, out)
+check("M3 歧义时不审批", m3.approve_flags == [], str(m3.approve_flags))
+
+# M4: 指定 group_id 后正常审批该群那条
+out = asyncio.run(m3.handle_join_request(FakeEvent(), user_id="903", group_id="456", approve=True))
+check("M4 指定群后审批成功", out.startswith("✅") and m3.approve_flags == ["slreq:1:84:456:2:0"],
+      out + str(m3.approve_flags))
+
+print("== N. ask_master 显式 flag 规范化 ==")
+
+# N1: 显式传旧 flag（已被重新提交取代）→ 决策绑定最新 flag
+n1 = Dummy()
+n1._register_pending(flag="slreq:1:91:123:2:0", seq="91", group_id="123", group_name="G",
+                     uid="911", nick="甲", comment="旧", source="event")
+n1._register_pending(flag="slreq:1:92:123:2:0", seq="92", group_id="123", group_name="G",
+                     uid="911", nick="甲", comment="新", source="event")
+out = asyncio.run(n1.ask_master(FakeEvent(), "这条批不批？", flags="slreq:1:91:123:2:0"))
+dec = n1._decisions.get("D1")
+check("N1 决策绑定最新 flag",
+      dec is not None and len(dec["items"]) == 1
+      and dec["items"][0]["flag"] == "slreq:1:92:123:2:0", str(dec))
+check("N1 决策带新验证消息", dec is not None and dec["items"][0]["comment"] == "新", str(dec))
+
+# N2: 显式 flag 全都已处理 → 不再自动抓本群其它 pending 进决策
+n2 = Dummy()
+n2._register_pending(flag="slreq:1:93:123:2:0", seq="93", group_id="123", group_name="G",
+                     uid="912", nick="乙", comment="", source="event")
+n2._mark_pending("slreq:1:93:123:2:0", "handled")
+n2._register_pending(flag="slreq:1:94:123:2:0", seq="94", group_id="123", group_name="G",
+                     uid="913", nick="丙", comment="", source="event")
+out = asyncio.run(n2.ask_master(FakeEvent(), "问一下", flags="slreq:1:93:123:2:0"))
+check("N2 显式 flag 已处理 → 不建决策", n2._decisions == {}, str(n2._decisions))
+check("N2 仍然私聊主人", out.startswith("✅"), out)
+
+print("== O. 主人（master_qq）权限 ==")
+
+_adm_code = extract_func("_is_admin")
+_adm_ns = {"logger": type("L", (), {
+    "debug": staticmethod(lambda *a, **k: None),
+    "warning": staticmethod(lambda *a, **k: None),
+    "info": staticmethod(lambda *a, **k: None)})(), "KiraMessageBatchEvent": object}
+exec(compile(ast.Module(body=[ast.parse(_adm_code).body[0]], type_ignores=[]), "<adm>", "exec"), _adm_ns)
+_admin_fn = _adm_ns["_is_admin"]
+
+
+def _adm_obj(sender, *, master="999", admins=None, autonomous=False):
+    obj = type("A", (), {})()
+    obj.allow_ai_autonomous = autonomous
+    obj.admin_list = list(admins or [])
+    obj.master_qq = master
+    ev = type("E", (), {"messages": [type("M", (), {
+        "sender": type("S", (), {"user_id": sender})(), "self_id": "1"})()]})()
+    return _admin_fn(obj, ev)
+
+
+check("O1 自主关闭时主人放行", _adm_obj("999") is True)
+check("O2 普通用户仍拒绝", _adm_obj("12345") is False)
+check("O3 管理员列表仍生效", _adm_obj("12345", admins=["12345"]) is True)
+check("O4 未配主人时不影响", _adm_obj("999", master="") is False)
+
+print("== P. 多适配器：决策记录归属适配器 ==")
+
+# P1: ask_master 建决策时记录 event.adapter.name
+p1 = Dummy()
+p1._register_pending(flag="slreq:1:101:123:2:0", seq="101", group_id="123", group_name="G",
+                     uid="921", nick="甲", comment="", source="event")
+out = asyncio.run(p1.ask_master(FakeEvent(), "问一下"))
+check("P1 决策记录 adapter_name", p1._decisions["D1"].get("adapter_name") == "qq1",
+      str(p1._decisions.get("D1")))
+
+# P2: resolve 用决策记录的适配器执行审批（而非当前 DM 的适配器）
+p2 = Dummy()
+p2._register_pending(flag="slreq:1:102:123:2:0", seq="102", group_id="123", group_name="G",
+                     uid="922", nick="乙", comment="", source="event")
+p2._create_or_merge_decision(
+    group_id="123", group_name="G",
+    items=[p2._decision_item(p2._pending_requests["slreq:1:102:123:2:0"])],
+    adapter_name="qq2")
+out = asyncio.run(p2.handle_join_request(FakeEvent(), decision_id="D1", approve=True))
+check("P2 resolve 用决策适配器审批", "qq2" in p2.adapter_used, str(p2.adapter_used))
+check("P2 审批成功", out.count("✅") == 1, out)
+
+# P3: 已存在决策缺 adapter_name 时补上
+p3 = Dummy()
+p3._register_pending(flag="slreq:1:103:123:2:0", seq="103", group_id="123", group_name="G",
+                     uid="923", nick="丙", comment="", source="event")
+p3._create_or_merge_decision(group_id="123", group_name="G",
+                             items=[p3._decision_item(p3._pending_requests["slreq:1:103:123:2:0"])])
+p3._create_or_merge_decision(
+    group_id="123", group_name="G",
+    items=[p3._decision_item(p3._pending_requests["slreq:1:103:123:2:0"])],
+    adapter_name="qq3")
+check("P3 旧决策补填 adapter_name", p3._decisions["D1"].get("adapter_name") == "qq3",
+      str(p3._decisions.get("D1")))
+
+# Q1: 决策记录写入异常不影响已发出的私聊（不抛、仍返回成功）
+q1 = Dummy()
+q1._register_pending(flag="slreq:1:111:123:2:0", seq="111", group_id="123", group_name="G",
+                     uid="931", nick="甲", comment="", source="event")
+
+
+def _boom(**kwargs):
+    raise RuntimeError("disk full")
+
+
+q1._create_or_merge_decision = _boom
+try:
+    out = asyncio.run(q1.ask_master(FakeEvent(), "问一下"))
+    _okq = True
+except Exception as e:  # noqa: BLE001
+    _okq = False
+    out = str(e)
+check("Q1 决策写入异常不抛出", _okq and out.startswith("✅"), out)
+check("Q1 异常时不返回决策号", "决策 D" not in out, out)
+
+print("== R. 同群双适配器：决策不合并 ==")
+
+# R1: 同一群、不同适配器 → 各建一条决策（不合并）
+r1 = Dummy()
+r1._register_pending(flag="slreq:1:121:123:2:0", seq="121", group_id="123", group_name="G",
+                     uid="941", nick="甲", comment="", source="event")
+r1._register_pending(flag="slreq:1:122:123:2:0", seq="122", group_id="123", group_name="G",
+                     uid="942", nick="乙", comment="", source="event")
+r1._create_or_merge_decision(group_id="123", group_name="G",
+                             items=[r1._decision_item(r1._pending_requests["slreq:1:121:123:2:0"])],
+                             adapter_name="qq1")
+r1._create_or_merge_decision(group_id="123", group_name="G",
+                             items=[r1._decision_item(r1._pending_requests["slreq:1:122:123:2:0"])],
+                             adapter_name="qq2")
+check("R1 同群双适配器生成两条决策", len(r1._decisions) == 2, str(list(r1._decisions)))
+check("R1 各归属各自适配器",
+      {d.get("adapter_name") for d in r1._decisions.values()} == {"qq1", "qq2"},
+      str([d.get("adapter_name") for d in r1._decisions.values()]))
+
+# R2: 同适配器同群仍合并为一条
+r1._create_or_merge_decision(group_id="123", group_name="G",
+                             items=[r1._decision_item(r1._pending_requests["slreq:1:121:123:2:0"])],
+                             adapter_name="qq1")
+check("R2 同适配器同群仍合并", len(r1._decisions) == 2, str(len(r1._decisions)))
+
+# R3: ask_master 走事件适配器 → 两个适配器各自建决策（不合并）
+class _EvQQ2(FakeEvent):
+    adapter = type("P2", (), {"platform": "QQ", "name": "qq2"})()
+
+
+r3 = Dummy()
+r3._register_pending(flag="slreq:1:131:123:2:0", seq="131", group_id="123", group_name="G",
+                     uid="951", nick="甲", comment="", source="event")
+asyncio.run(r3.ask_master(FakeEvent(), "qq1 的请示"))
+r3._register_pending(flag="slreq:1:132:123:2:0", seq="132", group_id="123", group_name="G",
+                     uid="952", nick="乙", comment="", source="event")
+asyncio.run(r3.ask_master(_EvQQ2(), "qq2 的请示"))
+check("R3 ask_master 两个适配器各自决策", len(r3._decisions) == 2, str(list(r3._decisions)))
+check("R3 适配器分别记录",
+      {d.get("adapter_name") for d in r3._decisions.values()} == {"qq1", "qq2"},
+      str([d.get("adapter_name") for d in r3._decisions.values()]))
+
+print("== S. 坏时间戳的登记条目：查找/决策条目不崩 ==")
+
+s1 = Dummy()
+s1._pending_requests["slreq:1:141:123:2:0"] = {
+    "flag": "slreq:1:141:123:2:0", "seq": "141", "group_id": "123",
+    "group_name": "G", "applicant_uid": "961", "applicant_nick": "甲",
+    "comment": "", "first_seen": "abc", "last_seen": "xyz", "status": "pending",
+}
+s1._pending_requests["slreq:1:142:123:2:0"] = {
+    "flag": "slreq:1:142:123:2:0", "seq": "142", "group_id": "123",
+    "group_name": "G", "applicant_uid": "961", "applicant_nick": "甲",
+    "comment": "", "first_seen": None, "last_seen": 100, "status": "pending",
+}
+try:
+    e = s1._find_pending(uid="961")
+    _oks = True
+except Exception as ex:  # noqa: BLE001
+    _oks = False
+    e = str(ex)
+check("S1 坏 last_seen 的条目查找不崩", _oks and e is not None, str(e))
+try:
+    it = s1._decision_item(s1._pending_requests["slreq:1:141:123:2:0"])
+    _okd = True
+except Exception as ex:  # noqa: BLE001
+    _okd = False
+    it = str(ex)
+check("S2 坏 first_seen 生成决策条目不崩", _okd and it.get("ts", 0) > 0, str(it))
+
+print("== T. 事件通道 self_id 兜底（客户端未填时用适配器配置）==")
+
+
+class _ClientNoSelfId:
+    self_id = ""
+
+    async def send_action(self, action, params):
+        if action == "get_group_info":
+            return {"data": {"group_name": "G"}}
+        if action == "get_stranger_info":
+            return {"data": {"nickname": f"N{params.get('user_id')}"}}
+        return {}
+
+
+class _AdapterWithCfg:
+    config = {"self_id": "999"}
+
+    def __init__(self, client):
+        self._c = client
+
+    def get_client(self):
+        return self._c
+
+
+t1 = Dummy()
+_t_client = _ClientNoSelfId()
+_t_adapter = _AdapterWithCfg(_t_client)
+t1._get_qq_adapters = lambda: [("qq1", _t_adapter)]
+_t_dispatched = []
+
+
+async def _t_dispatch(adapter_name, adapter, r):
+    _t_dispatched.append(r)
+    return True
+
+
+t1._dispatch_join_request = _t_dispatch
+# 成员邀请他人（eventType 缺省），invited_id 是别人：有 self_id 兜底才判 add，否则会被当自邀丢掉
+_t_ev = {"post_type": "request", "request_type": "group", "sub_type": "invite",
+         "group_id": 188395693, "user_id": 3506046659, "invited_id": 111,
+         "comment": "", "flag": "invite:188395693:3506046659"}
+asyncio.run(t1._handle_request_event(_t_ev, _t_client))
+check("T1 self_id 兜底后成员邀请按 add 处理", len(_t_dispatched) == 1, str(_t_dispatched))
+if _t_dispatched:
+    check("T1 申请人是 invited_id", _t_dispatched[0].get("requester_uin") == "111", str(_t_dispatched[0]))
+check("T1 登记表已写入", "invite:188395693:3506046659" in t1._pending_requests,
+      str(list(t1._pending_requests)))
+
+print("== U. 换新重试成功后关闭决策条目 ==")
+
+u1 = Dummy()
+u1._register_pending(flag="old-f", seq="1", group_id="123", nick="甲",
+                     uid="111", comment="", source="event")
+u1._create_or_merge_decision(
+    group_id="123", group_name="G",
+    items=[u1._decision_item(u1._pending_requests["old-f"])], adapter_name="qq1")
+u1.adapter_holder["adapter"] = FakeAdapter({"status": "ok", "retcode": 0, "data": [
+    {"group_id": 123, "request_id": 2, "requester_uin": 111, "requester_nick": "甲",
+     "flag": "new-f", "message": "", "checked": False},
+]})
+u1.approve_behavior = ["group request not found", None]
+out = asyncio.run(u1.handle_join_request(FakeEvent(), decision_id="D1", approve=True))
+check("U1 换新后重试成功", out.count("✅") == 1, out)
+check("U1 先旧后新两次调用", u1.approve_flags == ["old-f", "new-f"], str(u1.approve_flags))
+check("U1 决策关闭", u1._decisions["D1"]["status"] == "done", str(u1._decisions["D1"]["status"]))
+_it = u1._decisions["D1"]["items"][0]
+check("U1 条目同步新 flag 并标 done", _it["flag"] == "new-f" and _it["status"] == "done", str(_it))
+
+print("== V. 晚绑定 request 钩子用真实 client（AdapterInfo 没有 get_client）==")
+
+_v_client = object()
+_v_adapter = type("VA", (), {"get_client": staticmethod(lambda: _v_client)})()
+_v_obj = type("VO", (), {
+    "enable_join_request": True,
+    "ctx": type("C", (), {"adapter_mgr": type("M", (), {
+        "get_adapter": staticmethod(lambda name: _v_adapter if name == "qq1" else None)})()})(),
+})()
+_re_stub = Dummy.ns["request_events"]
+_re_stub.hooks.clear()
+_got = Dummy._get_qq_client_raw(_v_obj, FakeEvent())
+check("V1 返回适配器真实 client", _got is _v_client)
+check("V1 ensure_hook 收到的是真实 client", _re_stub.hooks == [_v_client], str(_re_stub.hooks))
+_got2 = Dummy._get_qq_client_raw(_v_obj, FakeEvent())
+check("V2 适配器不存在返回 None",
+      Dummy._get_qq_client_raw(_v_obj, type("E", (), {"adapter": type("P", (), {
+          "platform": "QQ", "name": "nope"})()})()) is None)
+
+print("== W. 整数参数归一 ==")
+
+check("W1 _as_int('600') = 600", Dummy._as_int("600", 600) == 600)
+check("W1 _as_int(None, 5) = 5", Dummy._as_int(None, 5) == 5)
+check("W1 _as_int('abc', -1) = -1", Dummy._as_int("abc", -1) == -1)
+w1 = Dummy()
+w1.notice_data = [{"message": {"text": f"n{i}"}, "publish_time": 100 + i, "sender_id": 1,
+                   "notice_id": f"id{i}"} for i in range(5)]
+out = asyncio.run(w1.get_notice(FakeEvent(), count="2"))
+check("W2 get_notice count='2' 不崩且只显示 2 条", out.count("notice_id=") == 2, out)
+
+print("== X. 其它工具布尔参数归一 ==")
+
+x1 = Dummy()
+out = asyncio.run(x1.whole_ban(FakeEvent(), enable="false"))
+check("X1 whole_ban enable='false' → False",
+      x1.action_params and x1.action_params[-1].get("enable") is False, str(x1.action_params))
+x2 = Dummy()
+out = asyncio.run(x2.whole_ban(FakeEvent(), enable="maybe"))
+check("X2 whole_ban 未知值报错且不调用",
+      out.startswith("❌") and x2.action_params == [], out + str(x2.action_params))
+x3 = Dummy()
+asyncio.run(x3.kick_user(FakeEvent(), user_id="1", reject_add_request="false"))
+check("X3 kick reject='false' → False",
+      x3.action_params and x3.action_params[-1].get("reject_add_request") is False,
+      str(x3.action_params))
+x4 = Dummy()
+asyncio.run(x4.kick_user(FakeEvent(), user_id="1", reject_add_request="true"))
+check("X4 kick reject='true' → True",
+      x4.action_params and x4.action_params[-1].get("reject_add_request") is True,
+      str(x4.action_params))
 
 print(f"\n{'='*46}\n通过 {PASS} 条" + (f"，失败 {len(FAIL)} 条: {FAIL}" if FAIL else "，全部绿 ✓"))
 sys.exit(1 if FAIL else 0)

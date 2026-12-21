@@ -85,19 +85,36 @@ v1.2.0 起配置按分组管理（WebUI 中按分组展示）。旧版平铺配�
 | `join_request_mode` | 枚举 | ask_master | `ask_master`=有把握就批、拿不准私聊问主人；`auto`=Bot 全权审批；`notify_only`=只私聊通知主人 |
 | `master_qq` | 字符串 | "" | 主人 QQ 号（ask_master / notify_only 模式必填） |
 
-工作原理：**即时事件优先，轮询兜底**。
+工作原理：**即时事件优先，轮询兜底，本地登记表兜底事实**。
 
 - 3.1.2–3.4.0 的 KiraAI 客户端原本丢弃 `post_type=request`；本插件在客户端补事件通道
   （未来框架若原生支持 `request_event()` 会自动改用原生，不重复）；
 - 没有事件时（例如插件晚于事件加载、断线）按 `join_poll_interval` 调用
   `get_group_system_msg` 补漏，含被腾讯风控过滤的申请；
-- **只处理"别人进群"**：普通加群申请（`sub_type=add`）和群成员邀请他人入群
-  （SnowLuma `eventType=22`，按加群申请展示）都会处理；
-  **"邀请 bot 自己入群"（`eventType=2` / NapCat `invited_requests`）直接忽略**，
-  这部分由 QQ增强2 负责，群管不通知、不入待处理列表；
+- **只处理"别人进群"**：普通加群申请和群成员邀请他人入群都会处理；
+  **"邀请 bot 自己入群"直接忽略**，这部分由 QQ增强2 负责，群管不通知、不入待处理列表；
+- **本地登记表**（`pending_join_requests.json`）：事件/轮询/查询/审批都写入，
+  记下 flag、申请人、验证消息、状态；同一人重新提交时旧条目标 `superseded` 并指向新 flag；
+  协议端列表缺申请人（旧版 SnowLuma）或暂时为空时，查询仍能看到真实申请；
+- **多 QQ 适配器**：决策记录会记下它属于哪个适配器（bot），主人回复后按该适配器执行审批
+  （两个 bot 同时在跑也不会批到另一个账号上）。
+- **主人决策**（`join_decisions.json`）：`group_ask_master` 会把本次请示关联的申请
+  记成一条决策（同一群合并为一条，不重复刷屏）；主人私聊里会看到待决策清单（含 flag），
+  主人表态后调用 `group_handle_join_request(decision_id="D1", approve=true/false)`
+  逐条落库；`group_check_join_requests` 的返回里也会附带待决策清单（含每条 flag）；
+- **失效 flag 自动换新**：审批时若发现 flag 已被新申请取代（同一人重新提交），
+  自动改用最新 flag；仍失败时会用实时列表再找一次同一 (群, 申请人) 的新 flag 重试，
+  并明确返回原因（兼容 SnowLuma 的 `wording` / NapCat 的 `message` + `retcode`）；
 - 发现新申请后按模式分发——ask_master/auto 会触发 Bot 在群内决策（Bot 能看到申请人和验证消息），
   notify_only 直接私聊主人。用户也可以随时自然语言问 Bot"有没有人要加群"主动查询。
 
+> **SnowLuma 版本兼容（2026-12-21 修复）**：SnowLuma ≤2.4.0 的 flag 把 0x10C0 字段 2
+> （wire 操作类型）当成通知类型二次映射，真加群申请的 flag 会是 `slreq:1:<seq>:<gid>:2:0`
+> （`eventType=2`），而"邀请 bot 自己"是 `:10:0`；SnowLuma ≥2.4.1 反过来
+> （加群=`1`、自邀=`2`+`target_uin=bot`）。插件按"行里的 target/申请人字段 + 版本信号"
+> 判定，不再单凭 eventType=2 丢弃——旧版 SnowLuma 上的真加群申请不会再被当成自邀漏掉。
+> 建议 SnowLuma 升级到 ≥2.4.1；不升级也能正确工作。
+>
 > 已修复：旧版用 `actor` 判断"已处理"，而 `actor` 是邀请人/操作者 ——
 > 只要申请人是被群成员邀请来的就会被误跳过；现在只认 `checked`。
 
@@ -157,6 +174,7 @@ v1.2.0 起配置按分组管理（WebUI 中按分组展示）。旧版平铺配�
   - 用户命令仍会检查调用者是否在 `admin_qq_list` 中
 - 当 `allow_ai_autonomous` 为 `false` 时：
   - 只有 `admin_qq_list` 中的QQ号可以使用群管功能
+  - 配置的 `master_qq`（主人）始终视为管理员——主人私聊回复决策后可直接落库
   - 机器人自身（系统消息、定时任务）通过 `allow_bot_self` 单独控制
 - 非管理员调用工具时会返回：`❌ 用户不是插件的管理员`
 
@@ -183,9 +201,9 @@ v1.2.0 起配置按分组管理（WebUI 中按分组展示）。旧版平铺配�
 | `group_unset_essence` | 取消精华消息 | 见“管理员验证” + 配置开启 |
 | `group_list_essence` | 查看精华列表 | 见“管理员验证” + 配置开启 |
 | `group_set_special_title` | 设置专属头衔 | 见“管理员验证” + 配置开启 + Bot需为群主（仅管理员会失败） |
-| `group_check_join_requests` | 查看待处理加群申请（申请人/邀请人） | 见“管理员验证” + 配置开启 |
-| `group_handle_join_request` | 审批加群申请（含群成员邀请他人入群） | 见“管理员验证” + 配置开启 |
-| `group_ask_master` | 私聊请示主人 | 见“管理员验证” + 配置 master_qq |
+| `group_check_join_requests` | 查看待处理加群申请（实时列表 + 本地记录；申请人/邀请人/验证消息/flag）+ 待主人回复的决策段（`show_decisions` 可关） | 见“管理员验证” + 配置开启 |
+| `group_handle_join_request` | 审批加群申请（含群成员邀请他人入群；支持 flag / decision_id / user_id，失效 flag 自动换新） | 见“管理员验证” + 配置开启 |
+| `group_ask_master` | 私聊请示主人（自动记录决策，关联申请 flag） | 见“管理员验证” + 配置 master_qq |
 
 ## 安全设计
 
@@ -216,6 +234,46 @@ v1.2.0 起配置按分组管理（WebUI 中按分组展示）。旧版平铺配�
 
 <details>
 <summary>点击展开</summary>
+
+### v1.4.0（2026-12-21）
+- 🐞 **修复：真加群申请被当成"邀请 bot 自己"整条丢掉，导致 `group_check_join_requests` 恒返回
+  「当前没有待处理的加群申请」、Bot 误说"申请已经过期了"**。
+  SnowLuma ≤2.4.0 的 flag `eventType` 语义相反（加群=2、自邀=10、邀请他人=22；≥2.4.1 才是
+  加群=1、自邀=2、邀请他人=22），旧代码 `eventType==2 → invite` 直接把真申请过滤掉；
+  同时旧版列表的 `requester_uin` 取的是 invitor 字段，申请人往往是 0。
+  现在按"行里的 target/requester/invitor 与 self_id 比对 + 版本信号"判定，新旧两版 SnowLuma 都正确。
+- ✨ **本地加群申请登记表**（`pending_join_requests.json`）：事件/轮询/查询/审批都写入；
+  同一人重新提交 → 旧条目标 `superseded` 并指向新 flag；列表缺申请人或为空时查询仍可用。
+- ✨ **`group_check_join_requests` 合并"实时列表 + 本地记录"**，新增可选 `group_id`；
+  列表为空但本地有 pending 时照样列出并标注来源；空列表文案明确提示不要推断"过期"，
+  引导核对（查询会附带待决策清单）。
+- ✨ **主人决策落地（合进已有工具，不新增工具）**：`group_ask_master` 自动把本次请示关联的加群申请
+  记成一条决策（同一群合并，不重复刷屏）；主人私聊会话注入"待决策清单"（含每条 flag）；
+  `group_check_join_requests` 附带待决策段（`show_decisions` 默认开）；
+  `group_handle_join_request(decision_id="D1", approve=true/false)` 按主人意见逐条通过/拒绝
+  （可加 `user_id` 只处理某一条）。
+- ✨ **`group_handle_join_request` 加固**：支持 `flag` / `decision_id` / `user_id`；
+  flag 已被新申请取代时自动改用最新 flag，审批失败时再用实时列表找一次同一 (群, 申请人) 的
+  新 flag 重试一次（必须群号+申请人同时匹配，绝不误批他人）；返回里注明「已自动改用最新 flag」。
+- 🐞 **错误透出**：统一读取 `wording`（SnowLuma）/ `message`（NapCat/LLOneBot）/ `msg` + `retcode`，
+  不再出现裸「未知错误」；审批失败附「可能已被处理或重新提交」提示。
+- 🧭 重新提交不再重复打扰：同一人新申请只更新已有决策条目（`replaced_from` 标记），
+  群内事件文案注明「旧申请已被这次提交取代」。
+- 🔧 KiraAI v3.5.x 对齐：`Session.peer_id` 取代 `session_id`（13 处读取 + 1 处构造，按签名双向兼容）；
+  旧版 `session_id` 仍可用。
+- 🧠 缓存友好：主人私聊的待决策清单挂在框架的 `chat_env` 动态块（`persist=False`、
+  `render_template=False`），由 `LLMRequest.assemble_prompt` 挪到最新一条 user 消息前，
+  system prompt 保持稳定前缀——决策出现/变化/消失都不会让整段 prompt 缓存失效。
+- 🧮 token / 超时保护：私聊提示词与查询结果按上限展示（决策 5 条 × 每条 20 条申请；查询列表 30 条，
+  超出带「还有 N 条」提示，数据不丢）；`decision_id` 批量审批一次最多处理 10 条（框架工具超时 60s），
+  余量提示再次调用继续，决策在所有条目处理完前保持 open。
+- 🧱 健壮性（审计）：群成员变动注入改为**独立 `chat_env` 块**（`render_template=False`），不再改写框架
+  那份 Jinja 模板（昵称里出现 `{{ }}` 不会再触发 StrictUndefined 渲染错误）；`decision_id` 给错 / `user_id`
+  不在决策里时明确提示、不静默回退；`group_check_join_requests` 的决策段按群过滤；未知申请人的多条申请按 flag
+  分开（不再合并成一条）；公告/成员列表等工具对异常返回形状做防御；登记表/决策写盘按内容去重（没变跳过 IO）
+  并在写前裁剪过期条目。
+- ✅ 测试：`test_compat.py` 新增 I~X 组 132 条（209 条全绿），覆盖旧/新 SnowLuma、NapCat、LLOneBot、
+  登记表/决策/换新/错误文案/缓存安全/注入安全/持久化往返/多群过滤；真实 KiraAI v3.5.2 PluginManager 装载通过（18 个工具）。
 
 ### v1.3.0（2026-12-02）
 - 修复：SnowLuma `eventType=22`（群成员邀请他人入群、待管理员审批）此前被当成"邀请 bot 入群"，
