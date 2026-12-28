@@ -109,7 +109,7 @@
         "type": "switch",
         "name": "新人入群欢迎",
         "default": false,
-        "hint": "新成员入群时 Bot 自动发送欢迎语（与加群审批功能相互独立）"
+        "hint": "新成员入群时 Bot 自动发送欢迎语（与加群审批功能相互独立；Bot 自己入群不会发送欢迎语，会记录一条「你加入了群聊」感知）"
       },
       "welcome_template": {
         "type": "textarea",
