@@ -103,7 +103,7 @@
         "type": "switch",
         "name": "退群感知",
         "default": false,
-        "hint": "让 Bot 感知谁退出/被踢出了群聊（注入到对话环境，不主动发言）"
+        "hint": "让 Bot 感知谁退出/被踢出了群聊（注入到对话环境，不主动发言；Bot 自己退群不记录）"
       },
       "enable_welcome": {
         "type": "switch",
