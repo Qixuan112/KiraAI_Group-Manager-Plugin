@@ -127,7 +127,7 @@ class Dummy:
                   "_event_self_id", "_sanitize_name", "_render_welcome",
                   "_format_user_display", "_lookup_nickname", "_remember_presence",
                   "on_presence_notice", "disable_member_query_tools",
-                  "_reapply_member_query_disable"):
+                  "_reapply_member_query_disable", "_migrate_legacy_config"):
         code = extract_func(fname)
         exec(compile(ast.Module(body=[ast.parse(code).body[0]], type_ignores=[]),
                      "<extracted>", "exec"), ns)
@@ -135,6 +135,7 @@ class Dummy:
     exec(extract_assignment("JOIN_MODE_RULES"), ns)
     exec(extract_assignment("_NAME_CTRL_RE"), ns)
     exec(extract_assignment("MEMBER_QUERY_TOOL_NAMES"), ns)
+    exec(extract_assignment("_LEGACY_CONFIG_KEYS"), ns)
     exec(extract_assignment("_NAME_ANGLE_MAP"), ns)
     exec(extract_assignment("_NAME_MAX_LEN"), ns)
     exec(extract_assignment("PENDING_JOIN_TTL_SECONDS"), ns)
@@ -175,6 +176,7 @@ class Dummy:
     on_presence_notice = ns["on_presence_notice"]
     disable_member_query_tools = ns["disable_member_query_tools"]
     _reapply_member_query_disable = ns["_reapply_member_query_disable"]
+    _migrate_legacy_config = ns["_migrate_legacy_config"]
     _get_qq_client_raw = ns["_get_qq_client"]
     _session_peer = staticmethod(ns["_session_peer"])
     _join_key = staticmethod(ns["_join_key"])
@@ -237,6 +239,7 @@ class Dummy:
         self.welcome_sent = []
         self._member_query_disabled = False
         self._member_query_reapply_pending = False
+        self.persisted_cfg = None
         # get_msg 反查用的 client（None = 不可用，list_essence 应跳过反查）
         self.msg_client = None
         # 删公告行为表：action → None(成功) 或 错误消息；缺省按「未知 action」处理
@@ -276,6 +279,10 @@ class Dummy:
 
     def _ensure_request_hook(self, event):
         return None
+
+    def _persist_plugin_config(self, cfg):
+        self.persisted_cfg = cfg
+        return True
 
     def _save_seen_flags(self):
         self.saved += 1
@@ -1922,6 +1929,49 @@ p._create_or_merge_decision(
     items=[p._decision_item(p._pending_requests["f2"])])
 _out20 = asyncio.run(p.check_join_requests(FakeEvent(), group_id="123"))
 check("AA20 合并输出不重复不可信提示", _out20.count("不可信数据") == 1, _out20)
+
+# AA21: 旧版平铺配置自动迁移到 section，旧键移除并持久化
+p = Dummy()
+_cfg21 = {
+    "admin_qq_list": ["12345"], "allow_ai_autonomous": False,
+    "auto_check_admin": False, "log_operations": False,
+    "enable_kick_user": True, "enable_whole_ban": True,
+    "section_admin": {"admin_qq_list": [], "allow_ai_autonomous": True,
+                      "auto_check_admin": True, "log_operations": True},
+    "section_danger": {"enable_kick_user": False, "enable_whole_ban": False},
+}
+_changed21 = p._migrate_legacy_config(_cfg21)
+check("AA21 旧键全部移除",
+      not any(k in _cfg21 for k in ("admin_qq_list", "allow_ai_autonomous", "auto_check_admin",
+                                    "log_operations", "enable_kick_user", "enable_whole_ban")),
+      str(_cfg21))
+check("AA21 值迁移进 section",
+      _cfg21["section_admin"]["admin_qq_list"] == ["12345"]
+      and _cfg21["section_admin"]["allow_ai_autonomous"] is False
+      and _cfg21["section_admin"]["auto_check_admin"] is False
+      and _cfg21["section_admin"]["log_operations"] is False
+      and _cfg21["section_danger"]["enable_kick_user"] is True
+      and _cfg21["section_danger"]["enable_whole_ban"] is True,
+      str(_cfg21))
+check("AA21 触发持久化", _changed21 is True and p.persisted_cfg is _cfg21,
+      str(_changed21))
+
+# AA22: 新 section 非默认值优先，旧键仅移除
+p = Dummy()
+_cfg22 = {"enable_kick_user": False,
+          "section_danger": {"enable_kick_user": True, "enable_whole_ban": True}}
+_changed22 = p._migrate_legacy_config(_cfg22)
+check("AA22 新值优先且旧键移除",
+      _changed22 is True and "enable_kick_user" not in _cfg22
+      and _cfg22["section_danger"]["enable_kick_user"] is True
+      and _cfg22["section_danger"]["enable_whole_ban"] is True, str(_cfg22))
+
+# AA23: 没有旧键时不写盘
+p = Dummy()
+_cfg23 = {"section_admin": {"admin_qq_list": ["1"]}}
+check("AA23 无旧键不持久化",
+      p._migrate_legacy_config(_cfg23) is False and p.persisted_cfg is None,
+      str(p.persisted_cfg))
 
 print(f"\n{'='*46}\n通过 {PASS} 条" + (f"，失败 {len(FAIL)} 条: {FAIL}" if FAIL else "，全部绿 ✓"))
 sys.exit(1 if FAIL else 0)

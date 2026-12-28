@@ -105,6 +105,16 @@ _NAME_CTRL_RE = re.compile(
 _NAME_ANGLE_MAP = str.maketrans({"<": "\u2039", ">": "\u203a"})
 _NAME_MAX_LEN = 32
 
+# 旧版平铺配置 → 新 section 分组（v1.2.0 之前的老用户配置迁移）
+_LEGACY_CONFIG_KEYS = (
+    ("admin_qq_list", "section_admin", "admin_qq_list", []),
+    ("allow_ai_autonomous", "section_admin", "allow_ai_autonomous", True),
+    ("auto_check_admin", "section_admin", "auto_check_admin", True),
+    ("log_operations", "section_admin", "log_operations", True),
+    ("enable_kick_user", "section_danger", "enable_kick_user", False),
+    ("enable_whole_ban", "section_danger", "enable_whole_ban", False),
+)
+
 # 加群申请本地登记表 / 主人决策记录（v1.4.0）
 # 登记表：协议端 get_group_system_msg 在旧版 SnowLuma 上会丢申请人甚至整条过滤掉，
 # 本地登记是兜底事实来源（flag/seq/申请人/验证消息/状态）。
@@ -158,6 +168,7 @@ class GroupManagerPlugin(BasePlugin):
 
     def __init__(self, ctx, cfg: dict):
         super().__init__(ctx, cfg)
+        self._migrate_legacy_config(cfg)
         # ---- 权限与日志（新 section 键优先，旧平铺键仅在新键未改动时兼容沿用）----
         sec_admin = cfg.get("section_admin", {})
         raw_admin_list = self._cfg_new_first(sec_admin, "admin_qq_list", [], cfg)
@@ -225,14 +236,96 @@ class GroupManagerPlugin(BasePlugin):
         self._member_query_disabled = False
         self._member_query_reapply_pending = False
 
+    def _migrate_legacy_config(self, cfg: dict) -> bool:
+        """把旧版平铺配置迁移进 section 并移除旧键。
+
+        旧平铺键不在 schema 里、WebUI 无法编辑，不能长期读取。迁移规则：
+        - 新 section 键非默认值优先；否则沿用旧平铺值并写入 section；
+        - 迁移后删除旧键、原子写回配置文件，并同步 plugin_mgr 内存缓存；
+        - 没有旧键时零开销；写盘失败只告警，不阻塞插件加载。
+        """
+        if not isinstance(cfg, dict):
+            return False
+        changed = False
+        for legacy_key, section_key, new_key, default in _LEGACY_CONFIG_KEYS:
+            if legacy_key not in cfg:
+                continue
+            legacy_val = cfg.pop(legacy_key)
+            section = cfg.get(section_key)
+            if not isinstance(section, dict):
+                section = {}
+                cfg[section_key] = section
+            new_val = section.get(new_key, default)
+            if new_val == default and legacy_val != default:
+                section[new_key] = legacy_val
+                logger.warning(
+                    f"[GroupManager] 配置迁移：旧版配置项 {legacy_key} 已迁移到 "
+                    f"{section_key}.{new_key}（旧键已移除，可在分组配置中修改）")
+            else:
+                if new_key not in section:
+                    section[new_key] = list(default) if isinstance(default, list) else default
+                logger.info(
+                    f"[GroupManager] 配置迁移：移除旧版配置项 {legacy_key}"
+                    f"（{section_key}.{new_key} 保留新值）")
+            changed = True
+        if changed:
+            self._persist_plugin_config(cfg)
+        return changed
+
+    def _plugin_config_path(self):
+        try:
+            from core.utils.path_utils import get_config_path
+        except Exception:
+            return None
+        plugin_id = "group_manager"
+        try:
+            pm = getattr(self.ctx, "plugin_mgr", None)
+            getter = getattr(pm, "get_plugin_id_for_module", None) if pm is not None else None
+            if callable(getter):
+                pid = getter(__name__)
+                if pid:
+                    plugin_id = str(pid)
+        except Exception:
+            pass
+        try:
+            return get_config_path() / "plugins" / f"{plugin_id}.json"
+        except Exception:
+            return None
+
+    def _persist_plugin_config(self, cfg: dict) -> bool:
+        """把迁移后的配置原子写回磁盘，并同步 plugin_mgr 内存缓存。"""
+        plugin_id = "group_manager"
+        try:
+            pm = getattr(self.ctx, "plugin_mgr", None)
+            if pm is not None:
+                getter = getattr(pm, "get_plugin_id_for_module", None)
+                if callable(getter):
+                    pid = getter(__name__)
+                    if pid:
+                        plugin_id = str(pid)
+                if isinstance(getattr(pm, "plugin_configs", None), dict):
+                    pm.plugin_configs[plugin_id] = cfg
+        except Exception:
+            pass
+        path = self._plugin_config_path()
+        if path is None or not path.exists():
+            return False
+        try:
+            payload = json.dumps(cfg, ensure_ascii=False, indent=4)
+            tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+            tmp.write_text(payload, encoding="utf-8")
+            os.replace(tmp, path)
+            return True
+        except Exception as e:
+            logger.warning(f"[GroupManager] 配置迁移写盘失败（内存配置已生效）: {e}")
+            return False
+
     @staticmethod
     def _cfg_new_first(section_cfg: dict, key: str, default, legacy_cfg: dict):
-        """配置迁移读取：新 section 键优先；仅当新键仍是默认值、且旧平铺键被改过时，
-        才沿用旧值并提醒迁移。用户在新分组一改就以新为准，旧键永不覆盖新键。
+        """兼容读取：新 section 键优先；旧平铺键仅作兜底。
 
-        已知限制：框架会为缺失的键补默认值，无法区分「未设置」和「显式设置为默认值」，
-        因此若用户显式将新键设为默认值而旧键非默认，旧值会被沿用（日志会提醒）。
-        这是兼容旧配置的刻意取舍，迁移完成后删除旧键即可彻底避免。"""
+        正常情况下旧平铺键已在 ``_migrate_legacy_config`` 里迁移进 section 并删除，
+        这里保留兜底逻辑以防迁移未执行（如外部直接构造 cfg）。"""
         new_val = section_cfg.get(key, default)
         if new_val != default:
             return new_val
