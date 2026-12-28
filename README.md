@@ -276,7 +276,7 @@ v1.2.0 起配置按分组管理（WebUI 中按分组展示）。旧版平铺配�
   之后才注册插件工具，原 `disable_member_query_tools()` 在初始化阶段是空操作；现在注册完成后
   （`call_soon` + 首条消息/LLM 请求兜底）补卸 `group_get_member_list` / `group_get_member_info`，
   viewer 先加载或群管热重载时都能正确让位。
-- ✅ test_compat 新增 AA 组 29 条（266 条全绿）；真实 KiraAI v3.5.5 与 QQ增强1 / QQ增强2 三插件共存装载验证。
+- ✅ test_compat 新增 AA 组 30 条（267 条全绿）；真实 KiraAI v3.5.5 与 QQ增强1 / QQ增强2 三插件共存装载验证。
 
 ### v1.4.2（2026-12-22）
 - 🐞 **修复：SnowLuma 升级（1.14.x → 2.4.x）后同一加群申请在 `group_check_join_requests` 里并列两条**。

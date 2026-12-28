@@ -1913,5 +1913,15 @@ check("AA19 补卸后清 pending",
       p._member_query_reapply_pending is False
       and len(_unreg_calls) == 6, str(_unreg_calls))
 
+# AA20: check_join_requests 同时输出申请列表 + 决策列表时不可信提示不重复
+p = Dummy()
+p._register_pending(flag="f2", seq="2", group_id="123", group_name="群", uid="20002",
+                    nick="小明", comment="hi", source="test")
+p._create_or_merge_decision(
+    group_id="123", group_name="群",
+    items=[p._decision_item(p._pending_requests["f2"])])
+_out20 = asyncio.run(p.check_join_requests(FakeEvent(), group_id="123"))
+check("AA20 合并输出不重复不可信提示", _out20.count("不可信数据") == 1, _out20)
+
 print(f"\n{'='*46}\n通过 {PASS} 条" + (f"，失败 {len(FAIL)} 条: {FAIL}" if FAIL else "，全部绿 ✓"))
 sys.exit(1 if FAIL else 0)
